@@ -1,0 +1,66 @@
+# Builds an IPA for a real iPhone, without an Apple account, for signing and installing from
+# Windows with a sideloading tool. Started by hand: Actions, "build-ipa", "Run workflow".
+#
+# Repository variables (Settings, Secrets and variables, Actions, Variables):
+#   SPOTIFY_CLIENT_ID       public client ID of your Spotify app. Never the client secret:
+#                           everything in the IPA can be read by whoever downloads it.
+#   LYRICAR_BUNDLE_PREFIX   optional; defaults to io.github.<repository owner>
+name: build-ipa
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: build-ipa-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  ipa:
+    name: Unsigned IPA (iPhone)
+    runs-on: macos-26
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Toolchain versions
+        run: xcodebuild -version
+
+      - name: LyricsKit tests
+        working-directory: Packages/LyricsKit
+        run: swift test
+
+      - name: Install XcodeGen
+        run: brew install xcodegen
+
+      - name: Build the IPA
+        env:
+          SPOTIFY_CLIENT_ID: ${{ vars.SPOTIFY_CLIENT_ID }}
+          LYRICAR_BUNDLE_PREFIX: ${{ vars.LYRICAR_BUNDLE_PREFIX || format('io.github.{0}', github.repository_owner) }}
+        run: |
+          if [ -z "$SPOTIFY_CLIENT_ID" ]; then
+            echo "::warning::SPOTIFY_CLIENT_ID is not set. The app will install but cannot sign in to Spotify."
+          fi
+          sh scripts/build-ipa.sh
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: Lyricar-unsigned-IPA
+          path: |
+            build/Lyricar-unsigned.ipa
+            build/Lyricar-unsigned.ipa.sha256
+          if-no-files-found: error
+          retention-days: 14
+
+      - name: Keep the build log of a failed build
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: build-log
+          path: build/build-ipa.log
+          if-no-files-found: ignore
+          retention-days: 7
