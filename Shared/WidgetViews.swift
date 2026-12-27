@@ -1,3 +1,4 @@
+// Changed from Lyricar: says when the widget cannot reach the app's shared storage.
 import LyricsKit
 import SwiftUI
 import WidgetKit
@@ -26,10 +27,15 @@ struct LyricEntry: TimelineEntry {
     }
 
     var lineText: String {
-        guard let snapshot else { return "Play something in Spotify" }
+        guard let snapshot else { return Self.emptyText }
         guard let document = snapshot.document else { return "No lyrics yet" }
         if document.syncType == .unsynced { return document.lines.first?.displayText ?? "" }
         return line?.displayText ?? "\u{266A}"
+    }
+
+    /// Shown before the app has shared a song, or when signing broke the shared storage.
+    static var emptyText: String {
+        LyricsSnapshot.hasSharedStorage ? "Play something in Spotify" : "Can't reach Lyricar's data"
     }
 
     var nextText: String? {
@@ -287,7 +293,7 @@ struct UpNextWidgetView: View {
     var body: some View {
         let theme = entry.theme
         let upcoming = entry.lines(before: 0, after: 2).filter { $0.id != entry.lineIndex }
-        let next = upcoming.first?.displayText ?? (entry.snapshot == nil ? "Play something in Spotify" : "\u{266A}")
+        let next = upcoming.first?.displayText ?? (entry.snapshot == nil ? LyricEntry.emptyText : "\u{266A}")
         let after = upcoming.dropFirst().first?.displayText
         switch family {
         case .accessoryRectangular:

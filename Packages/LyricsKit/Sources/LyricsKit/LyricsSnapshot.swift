@@ -1,3 +1,4 @@
+// Changed from Lyricar: finds the App Group after sideloading renames it.
 import Foundation
 
 /// Everything a widget needs to render lyrics without the app running.
@@ -30,8 +31,18 @@ public struct LyricsSnapshot: Codable, Hashable, Sendable {
 
     /// App Group shared by the app and the widget extension. Read from the `LyricarAppGroup`
     /// Info.plist key, which the build derives from `LYRICAR_BUNDLE_PREFIX`. Without the key
-    /// (tests, other hosts) it falls back to `group.` plus the app's bundle ID.
-    public static let appGroup: String = {
+    /// (tests, other hosts) it falls back to `group.` plus the app's bundle ID. Sideloading
+    /// can rename the group, so the name the signature grants wins (see `AppGroupResolver`).
+    public static let appGroup = AppGroupResolver.resolve(
+        configured: configuredAppGroup,
+        profile: AppGroupResolver.embeddedProfile(),
+        isUsable: AppGroupResolver.hasContainer
+    )
+
+    /// False when signing left this process without the shared storage.
+    public static let hasSharedStorage = AppGroupResolver.hasContainer(appGroup)
+
+    private static let configuredAppGroup: String = {
         if let group = Bundle.main.object(forInfoDictionaryKey: "LyricarAppGroup") as? String, !group.isEmpty {
             return group
         }
