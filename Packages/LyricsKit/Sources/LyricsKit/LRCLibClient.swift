@@ -1,3 +1,5 @@
+// Changed from Lyricar: finds songs under Arabic and Latin spellings, and prefers timed
+// lyrics and Arabic script.
 import Foundation
 
 /// Public, keyless lyrics database (https://lrclib.net). Returns LRC text.
@@ -11,35 +13,52 @@ public struct LRCLibClient: Sendable {
     }
 
     /// Tries, in order: exact match with album, exact match without album (LRCLIB answers
-    /// 503 for some album lookups it has not cached), then a fuzzy search.
-    /// Returns nil when every source answered and none had lyrics. Throws only when
-    /// every attempt failed, so the caller can retry instead of caching a miss.
+    /// 503 for some album lookups it has not cached), a search by title and artist, then
+    /// searches by title alone that accept the artist in another spelling.
+    /// Stops at the first timed lyrics. Untimed ones, and Arabic lyrics written in Latin
+    /// letters, are kept while the later attempts look for better.
+    /// Returns nil when the searches answered and none had lyrics. Throws when nothing was
+    /// found and a search failed, so the caller can retry instead of caching a miss.
     public func lyrics(for track: SpotifyTrack) async throws -> LyricsDocument? {
         let artist = track.artists.first ?? ""
-        let attempts: [() async throws -> LyricsDocument?] = [
+        let title = Self.cleanTitle(track.name)
+        var attempts: [() async throws -> [LRCLibRecord]] = [
             { try await get(track: track.name, artist: artist, album: track.album, durationMs: track.durationMs) },
             { try await get(track: track.name, artist: artist, album: nil, durationMs: track.durationMs) },
-            // Remasters and featured-artist titles often miss the exact lookup.
-            { try await search(track: Self.cleanTitle(track.name), artist: artist, durationMs: track.durationMs) },
         ]
+        let firstSearch = attempts.count
+        // Remasters and featured-artist titles often miss the exact lookup.
+        attempts.append { try await search(track: title, artist: artist) }
+        for spelling in Self.titleSpellings(title) {
+            attempts.append {
+                try await search(title: spelling).filter { Self.isSameSong($0, title: title, artists: track.artists) }
+            }
+        }
 
-        var lastError: Error?
-        var anyAnswered = false
-        for attempt in attempts {
+        let isArabic = ([track.name, track.album] + track.artists).contains(where: \.containsArabic)
+        var found: [LRCLibRecord] = []
+        var searchError: Error?
+        for (index, attempt) in attempts.enumerated() {
             do {
-                if let document = try await attempt() { return document }
-                anyAnswered = true
+                found += try await attempt()
+                if let best = Self.bestMatch(found, durationMs: track.durationMs, isArabic: isArabic),
+                   Self.rank(best, wantsArabic: Self.wantsArabic(found, isArabic: isArabic)) == 0 {
+                    return Self.document(from: best)
+                }
             } catch is CancellationError {
                 throw CancellationError()
             } catch {
-                lastError = error
+                if index >= firstSearch { searchError = error }
             }
         }
-        if !anyAnswered, let lastError { throw lastError }
+        if let best = Self.bestMatch(found, durationMs: track.durationMs, isArabic: isArabic) {
+            return Self.document(from: best)
+        }
+        if let searchError { throw searchError }
         return nil
     }
 
-    func get(track: String, artist: String, album: String?, durationMs: Int) async throws -> LyricsDocument? {
+    func get(track: String, artist: String, album: String?, durationMs: Int) async throws -> [LRCLibRecord] {
         var components = URLComponents(url: base.appendingPathComponent("get"), resolvingAgainstBaseURL: false)!
         components.queryItems = [
             URLQueryItem(name: "track_name", value: track),
@@ -49,19 +68,26 @@ public struct LRCLibClient: Sendable {
         if let album, !album.isEmpty {
             components.queryItems?.append(URLQueryItem(name: "album_name", value: album))
         }
-        guard let data = try await fetch(components.url!) else { return nil }
-        return Self.document(from: try JSONDecoder().decode(LRCLibRecord.self, from: data))
+        guard let data = try await fetch(components.url!) else { return [] }
+        return [try JSONDecoder().decode(LRCLibRecord.self, from: data)]
     }
 
-    func search(track: String, artist: String, durationMs: Int) async throws -> LyricsDocument? {
-        var components = URLComponents(url: base.appendingPathComponent("search"), resolvingAgainstBaseURL: false)!
-        components.queryItems = [
+    func search(track: String, artist: String) async throws -> [LRCLibRecord] {
+        try await search([
             URLQueryItem(name: "track_name", value: track),
             URLQueryItem(name: "artist_name", value: artist),
-        ]
-        guard let data = try await fetch(components.url!) else { return nil }
-        let records = try JSONDecoder().decode([LRCLibRecord].self, from: data)
-        return Self.bestMatch(records, durationMs: durationMs).flatMap(Self.document(from:))
+        ])
+    }
+
+    func search(title: String) async throws -> [LRCLibRecord] {
+        try await search([URLQueryItem(name: "q", value: title)])
+    }
+
+    private func search(_ query: [URLQueryItem]) async throws -> [LRCLibRecord] {
+        var components = URLComponents(url: base.appendingPathComponent("search"), resolvingAgainstBaseURL: false)!
+        components.queryItems = query
+        guard let data = try await fetch(components.url!) else { return [] }
+        return try JSONDecoder().decode([LRCLibRecord].self, from: data)
     }
 
     private func fetch(_ url: URL) async throws -> Data? {
@@ -75,12 +101,41 @@ public struct LRCLibClient: Sendable {
         return data
     }
 
-    /// Prefers synced lyrics whose duration is within 3 s of the Spotify track.
-    static func bestMatch(_ records: [LRCLibRecord], durationMs: Int) -> LRCLibRecord? {
+    static let durationToleranceSeconds = 3.0
+
+    /// The best record whose duration is within 3 s of the Spotify track: timed lyrics first,
+    /// then Arabic script for an Arabic song, then the closest duration.
+    static func bestMatch(_ records: [LRCLibRecord], durationMs: Int, isArabic: Bool = false) -> LRCLibRecord? {
         let seconds = Double(durationMs) / 1000
-        let close = records.filter { abs(($0.duration ?? seconds) - seconds) <= 3 }
-        return close.first { $0.syncedLyrics?.isEmpty == false }
-            ?? close.first { $0.plainLyrics?.isEmpty == false }
+        let distance = { (record: LRCLibRecord) in record.duration.map { abs($0 - seconds) } ?? durationToleranceSeconds }
+        let close = records.filter { $0.hasLyrics && distance($0) <= durationToleranceSeconds }
+        let arabicFirst = Self.wantsArabic(close, isArabic: isArabic)
+        return close.min { (rank($0, wantsArabic: arabicFirst), distance($0)) < (rank($1, wantsArabic: arabicFirst), distance($1)) }
+    }
+
+    /// Titles in Latin letters do not say that a song is Arabic; romanized lyrics do.
+    static func wantsArabic(_ records: [LRCLibRecord], isArabic: Bool) -> Bool {
+        isArabic || records.contains { SongMatcher.looksLikeRomanizedArabic($0.lyrics) }
+    }
+
+    /// 0 is what the app wants to show; higher is worse.
+    static func rank(_ record: LRCLibRecord, wantsArabic: Bool) -> Int {
+        // An instrumental version can be as long as the sung one, so any timed lyrics win.
+        if record.instrumental == true { return 2 }
+        let isTimed = record.syncedLyrics?.isEmpty == false
+        let isWrongScript = wantsArabic && !record.lyrics.containsArabic
+        return (isTimed ? 0 : 3) + (isWrongScript ? 1 : 0)
+    }
+
+    static func isSameSong(_ record: LRCLibRecord, title: String, artists: [String]) -> Bool {
+        guard let name = record.trackName, let credit = record.artistName else { return false }
+        return SongMatcher.isSameTitle(title, listed: name) && SongMatcher.isSameArtist(artists, credit: credit)
+    }
+
+    /// LRCLIB tells the forms of alef apart, and people type the plain one.
+    static func titleSpellings(_ title: String) -> [String] {
+        let plain = ["\u{0622}", "\u{0623}", "\u{0625}"].reduce(title) { $0.replacingOccurrences(of: $1, with: "\u{0627}") }
+        return plain == title ? [title] : [title, plain]
     }
 
     static func document(from record: LRCLibRecord) -> LyricsDocument? {
@@ -101,6 +156,7 @@ public struct LRCLibClient: Sendable {
         var result = title
         if let range = result.range(of: " - ") { result = String(result[..<range.lowerBound]) }
         if let range = result.range(of: " (feat", options: .caseInsensitive) { result = String(result[..<range.lowerBound]) }
+        if let range = result.range(of: " (ft", options: .caseInsensitive) { result = String(result[..<range.lowerBound]) }
         if let range = result.range(of: " (with", options: .caseInsensitive) { result = String(result[..<range.lowerBound]) }
         return result.trimmingCharacters(in: .whitespaces)
     }
@@ -111,4 +167,10 @@ struct LRCLibRecord: Decodable {
     let instrumental: Bool?
     let plainLyrics: String?
     let syncedLyrics: String?
+    var trackName: String? = nil
+    var artistName: String? = nil
+
+    /// The text that would be shown, timed or not.
+    var lyrics: String { syncedLyrics?.isEmpty == false ? syncedLyrics ?? "" : plainLyrics ?? "" }
+    var hasLyrics: Bool { instrumental == true || !lyrics.isEmpty }
 }
