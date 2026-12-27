@@ -1,3 +1,4 @@
+// Changed from Lyricar: lays Arabic lyrics out from the right.
 import LyricsKit
 import SwiftUI
 
@@ -28,8 +29,8 @@ struct KaraokeView: View {
                     }
                     ForEach(document.lines) { line in
                         lineView(line)
-                            .scaleEffect(line.id == currentIndex ? 1 : 0.96, anchor: .leading)
-                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .lyricLine(line.displayText)
+                            .scaleEffect(line.id == currentIndex ? 1 : 0.96, anchor: line.displayText.isRightToLeft ? .trailing : .leading)
                             .contentShape(.rect)
                             .onTapGesture {
                                 guard document.syncType == .lineSynced, let onTapLine else { return }
@@ -122,6 +123,7 @@ struct FocusView: View {
                 Group {
                     if let line = engine.currentLine {
                         SweepLine(engine: engine, line: line, size: 44, minimumScale: 0.5)
+                            .lyricLine(line.displayText)
                     } else {
                         Text("\u{266A}").font(Theme.lyric(44)).foregroundStyle(Theme.ink)
                     }
@@ -135,6 +137,7 @@ struct FocusView: View {
                     Text(next.displayText)
                         .font(Theme.lyric(24))
                         .foregroundStyle(Theme.dim)
+                        .lyricLine(next.displayText)
                         .id("next-\(next.id)")
                         .transition(.opacity)
                 }
@@ -159,13 +162,13 @@ struct VerseView: View {
             VStack(alignment: .leading, spacing: 14) {
                 Text(engine.track?.name.uppercased() ?? "")
                     .font(Theme.label(12))
-                    .tracking(1.2)
+                    .tracking(engine.track?.name.isRightToLeft == true ? 0 : 1.2)
                     .foregroundStyle(Theme.accent)
                 ForEach(window) { line in
                     Text(line.displayText)
                         .font(Theme.lyric(line.id == engine.currentIndex ? 28 : 20))
                         .foregroundStyle(line.id == engine.currentIndex ? Theme.ink : Theme.dim)
-                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .lyricLine(line.displayText)
                 }
             }
             .padding(24)

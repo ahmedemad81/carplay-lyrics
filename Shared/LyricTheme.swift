@@ -247,6 +247,11 @@ enum LyricTheme: String, CaseIterable, Codable, Identifiable, Sendable {
         }
     }
 
+    /// Letter spacing for a song title. Arabic letters join, so spacing would pull them apart.
+    func labelTracking(_ value: CGFloat, for title: String?) -> CGFloat {
+        uppercaseLabels && title?.isRightToLeft != true ? value : 0
+    }
+
     // MARK: Selection shared through the App Group
 
     static let storageKey = "lyricTheme"
@@ -441,7 +446,7 @@ struct LyricCard: View {
                 }
                 Text(theme.uppercaseLabels ? trackName.uppercased() : trackName)
                     .font(theme.label(compact ? 11 : 13))
-                    .tracking(theme.uppercaseLabels ? 1.2 : 0)
+                    .tracking(theme.labelTracking(1.2, for: trackName))
                     .foregroundStyle(theme.accent)
                     .lineLimit(1)
                 Spacer(minLength: 4)

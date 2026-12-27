@@ -1,3 +1,4 @@
+// Changed from Lyricar: lays Arabic lyrics out from the right.
 import ActivityKit
 import SwiftUI
 import WidgetKit
@@ -38,11 +39,13 @@ struct LyricLiveActivity: Widget {
                             .shadow(color: theme.glow, radius: 5)
                             .lineLimit(2)
                             .contentTransition(.opacity)
+                            .lyricLine(context.state.currentLine)
                         if let next = context.state.nextLine {
                             Text(next)
                                 .font(theme.lyric(15))
                                 .foregroundStyle(.white.opacity(0.45))
                                 .lineLimit(1)
+                                .lyricLine(next)
                         }
                         HStack(spacing: 14) {
                             ThemedProgress(theme: theme, start: context.state.trackStart, end: context.state.trackEnd,

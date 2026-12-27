@@ -1,3 +1,4 @@
+// Changed from Lyricar: fills Arabic word by word.
 import LyricsKit
 import SwiftUI
 
@@ -40,6 +41,7 @@ struct SweepLine: View {
         guard count > 0, progress > 0 else { return out }
         let exact = progress * Double(count)
         let whole = min(Int(exact), count)
+        if whole < count, line.displayText.isRightToLeft { return filledByWord(out, upTo: exact) }
         if whole > 0 {
             out[out.startIndex..<out.index(out.startIndex, offsetByCharacters: whole)].foregroundColor = style.sung
         }
@@ -47,6 +49,22 @@ struct SweepLine: View {
             // The character being sung right now fades in, so the fill glides instead of ticking.
             let start = out.index(out.startIndex, offsetByCharacters: whole)
             out[start..<out.index(afterCharacter: start)].foregroundColor = style.unsung.mix(with: style.sung, by: exact - Double(whole))
+        }
+        return out
+    }
+
+    /// Arabic letters join, and a color change inside a word can break the joins. Words are
+    /// colored whole instead, and the one being sung fades in.
+    private func filledByWord(_ text: AttributedString, upTo exact: Double) -> AttributedString {
+        let style = Theme.style
+        var out = text
+        let word = line.displayText.wordRange(around: Int(exact))
+        let start = out.index(out.startIndex, offsetByCharacters: word.lowerBound)
+        let end = out.index(out.startIndex, offsetByCharacters: word.upperBound)
+        if start > out.startIndex { out[out.startIndex..<start].foregroundColor = style.sung }
+        if start < end {
+            let sung = (exact - Double(word.lowerBound)) / Double(word.count)
+            out[start..<end].foregroundColor = style.unsung.mix(with: style.sung, by: sung)
         }
         return out
     }

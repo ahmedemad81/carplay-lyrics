@@ -1,3 +1,4 @@
+// Changed from Lyricar: lays Arabic lyrics out from the right.
 import SwiftUI
 import WidgetKit
 
@@ -22,12 +23,14 @@ struct LyricActivityView: View {
                     .shadow(color: theme.glow, radius: 4)
                     .lineLimit(2)
                     .minimumScaleFactor(0.6)
+                    .lyricLine(state.currentLine)
                 if let next = state.nextLine {
                     Text(next)
                         .font(theme.lyric(12))
                         .foregroundStyle(theme.dim)
                         .lineLimit(1)
                         .minimumScaleFactor(0.7)
+                        .lyricLine(next)
                 }
                 HStack(spacing: 4) {
                     if StripeMark.has(theme) {
@@ -58,11 +61,13 @@ struct LyricActivityView: View {
                     .lineLimit(2)
                     .minimumScaleFactor(0.7)
                     .contentTransition(.opacity)
+                    .lyricLine(state.currentLine)
                 if let next = state.nextLine {
                     Text(next)
                         .font(theme.lyric(16))
                         .foregroundStyle(theme.dim)
                         .lineLimit(1)
+                        .lyricLine(next)
                 }
                 HStack(spacing: 14) {
                     ThemedProgress(theme: theme, start: state.trackStart, end: state.trackEnd,

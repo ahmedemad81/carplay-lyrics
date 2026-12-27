@@ -1,4 +1,5 @@
-// Changed from Lyricar: says when the widget cannot reach the app's shared storage.
+// Changed from Lyricar: says when the widget cannot reach the app's shared storage, and
+// lays Arabic lyrics out from the right.
 import LyricsKit
 import SwiftUI
 import WidgetKit
@@ -72,6 +73,7 @@ struct LineWidgetView: View {
                 Text(entry.lineText)
                     .font(theme.lyric(15))
                     .lineLimit(2)
+                    .lyricLine(entry.lineText)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
         case .systemMedium:
@@ -85,8 +87,9 @@ struct LineWidgetView: View {
                         .shadow(color: theme.glow, radius: 5)
                         .lineLimit(2)
                         .minimumScaleFactor(0.6)
+                        .lyricLine(entry.lineText)
                     if let next = entry.nextText {
-                        Text(next).font(theme.lyric(15)).foregroundStyle(theme.dim).lineLimit(1)
+                        Text(next).font(theme.lyric(15)).foregroundStyle(theme.dim).lineLimit(1).lyricLine(next)
                     }
                     TrackLabel(entry: entry)
                 }
@@ -111,6 +114,7 @@ struct LineWidgetView: View {
                     .shadow(color: theme.glow, radius: 5)
                     .minimumScaleFactor(0.6)
                     .lineLimit(4)
+                    .lyricLine(entry.lineText)
                 Spacer(minLength: 6)
                 TrackLabel(entry: entry)
             }
@@ -132,7 +136,7 @@ struct VerseWidgetView: View {
                 StyleMark(theme: theme, isLive: entry.isLive)
                 Text(theme.uppercaseLabels ? (entry.snapshot?.trackName.uppercased() ?? "LYRICAR") : (entry.snapshot?.trackName ?? "Lyricar"))
                     .font(theme.label(11))
-                    .tracking(theme.uppercaseLabels ? 1.1 : 0)
+                    .tracking(theme.labelTracking(1.1, for: entry.snapshot?.trackName))
                     .foregroundStyle(theme.accent)
                     .lineLimit(1)
                 Spacer()
@@ -153,6 +157,7 @@ struct VerseWidgetView: View {
                         .shadow(color: isNow ? theme.glow : .clear, radius: 5)
                         .lineLimit(2)
                         .minimumScaleFactor(0.7)
+                        .lyricLine(line.displayText)
                 }
             }
             Spacer(minLength: 0)
@@ -228,7 +233,7 @@ struct TrackLabel: View {
         let theme = entry.theme
         Text(theme.uppercaseLabels ? (entry.snapshot?.trackName.uppercased() ?? "") : (entry.snapshot?.trackName ?? ""))
             .font(theme.label(11))
-            .tracking(theme.uppercaseLabels ? 1 : 0)
+            .tracking(theme.labelTracking(1, for: entry.snapshot?.trackName))
             .foregroundStyle(theme.dim)
             .lineLimit(1)
     }
@@ -264,14 +269,15 @@ struct DashboardLyric: View {
                 .foregroundStyle(.primary)
                 .lineLimit(3)
                 .minimumScaleFactor(0.5)
-                .frame(maxWidth: .infinity, alignment: .leading)
+                .lyricLine(primary)
             if let secondary {
-                Rectangle().fill(theme.accent.opacity(0.6)).frame(width: 22, height: 2)
+                Rectangle().fill(theme.accent.opacity(0.6)).frame(width: 22, height: 2).lyricLine(secondary)
                 Text(secondary)
                     .font(theme.lyric(14))
                     .foregroundStyle(.secondary)
                     .lineLimit(2)
                     .minimumScaleFactor(0.7)
+                    .lyricLine(secondary)
             }
             Spacer(minLength: 0)
         }
@@ -299,7 +305,7 @@ struct UpNextWidgetView: View {
         case .accessoryRectangular:
             VStack(alignment: .leading, spacing: 2) {
                 Text("NEXT").font(theme.label(10)).widgetAccentable()
-                Text(next).font(theme.lyric(15)).lineLimit(2)
+                Text(next).font(theme.lyric(15)).lineLimit(2).lyricLine(next)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
         default:
@@ -313,8 +319,9 @@ struct UpNextWidgetView: View {
                         .font(theme.lyric(19)).foregroundStyle(theme.ink)
                         .shadow(color: theme.glow, radius: 5)
                         .lineLimit(3).minimumScaleFactor(0.6)
+                        .lyricLine(next)
                     if let after {
-                        Text(after).font(theme.lyric(13)).foregroundStyle(theme.dim).lineLimit(2)
+                        Text(after).font(theme.lyric(13)).foregroundStyle(theme.dim).lineLimit(2).lyricLine(after)
                     }
                     Spacer(minLength: 0)
                 }
@@ -339,7 +346,7 @@ struct RemoteWidgetView: View {
                 .shadow(color: theme.glow, radius: 4)
                 .lineLimit(3)
                 .minimumScaleFactor(0.6)
-                .frame(maxWidth: .infinity, alignment: .leading)
+                .lyricLine(entry.lineText)
             Spacer(minLength: 0)
             HStack {
                 Button(intent: LyricPlaybackIntent(.previous)) {
@@ -404,6 +411,7 @@ struct KaraokeWidgetView: View {
                             .frame(maxWidth: .infinity, alignment: .leading)
                     }
                     .fixedSize(horizontal: false, vertical: true)
+                    .lyricLine(line.displayText)
                 }
             }
             Spacer(minLength: 0)
