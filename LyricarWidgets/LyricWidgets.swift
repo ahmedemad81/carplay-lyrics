@@ -1,3 +1,4 @@
+// Changed from Lyricar: tells the app which snapshot was read.
 import AppIntents
 import LyricsKit
 import SwiftUI
@@ -51,6 +52,7 @@ struct LyricProvider: AppIntentTimelineProvider {
         guard let snapshot = LyricsSnapshot.load() else {
             return Timeline(entries: [LyricEntry(date: .now, snapshot: nil, lineIndex: nil, theme: theme)], policy: .never)
         }
+        snapshot.markRead()
         var entries = snapshot.timeline(from: .now).map { LyricEntry(date: $0.date, snapshot: snapshot, lineIndex: $0.lineIndex, theme: theme) }
         guard snapshot.isPlaying, snapshot.trackEndDate > .now else {
             return Timeline(entries: entries, policy: .never)

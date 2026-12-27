@@ -1,4 +1,5 @@
-// Changed from Lyricar: finds the App Group after sideloading renames it.
+// Changed from Lyricar: finds the App Group after sideloading renames it, and records
+// which snapshot a widget last read.
 import Foundation
 
 /// Everything a widget needs to render lyrics without the app running.
@@ -88,6 +89,19 @@ public struct LyricsSnapshot: Codable, Hashable, Sendable {
     public static func load(from defaults: UserDefaults? = UserDefaults(suiteName: appGroup)) -> LyricsSnapshot? {
         guard let data = defaults?.data(forKey: key) else { return nil }
         return try? JSONDecoder().decode(LyricsSnapshot.self, from: data)
+    }
+
+    static let readKey = "lyrics.snapshot.readAt"
+
+    /// Called by the widget extension: tells the app that this snapshot reached a widget.
+    public func markRead(in defaults: UserDefaults? = UserDefaults(suiteName: appGroup)) {
+        defaults?.set(updatedAt.timeIntervalSinceReferenceDate, forKey: Self.readKey)
+    }
+
+    /// True when a widget has read the snapshot written at `date`, or a later one.
+    public static func wasRead(since date: Date, in defaults: UserDefaults? = UserDefaults(suiteName: appGroup)) -> Bool {
+        guard let readAt = defaults?.object(forKey: readKey) as? Double else { return false }
+        return readAt >= date.timeIntervalSinceReferenceDate
     }
 
     public static let placeholder = LyricsSnapshot(

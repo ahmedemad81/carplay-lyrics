@@ -1,3 +1,4 @@
+// Changed from Lyricar: widget reloads name their reason and are logged.
 import Foundation
 import LyricsKit
 import UIKit
@@ -51,7 +52,7 @@ final class AppModel {
             guard theme != oldValue else { return }
             LyricTheme.current = theme
             liveActivity.refresh()
-            widgets.publish(force: true)
+            widgets.publish(.userAction)
             themeObservers.values.forEach { $0(theme) }
         }
     }
@@ -86,7 +87,7 @@ final class AppModel {
         }
         syncLog.notice("INTENT \(action.rawValue) -> \(String(describing: command))")
         await engine.send(command)
-        widgets.publish(force: true)
+        widgets.publish(.userAction)
     }
 
     @ObservationIgnored private var phoneActive = true
@@ -179,6 +180,9 @@ final class AppModel {
             Diagnostics.record(summary, keepAlive: self?.keepAlive.isRunning ?? false)
         }
         keepAlive.onEvent = { [weak self] event in
+            Diagnostics.record(event, keepAlive: self?.keepAlive.isRunning ?? false)
+        }
+        widgets.onEvent = { [weak self] event in
             Diagnostics.record(event, keepAlive: self?.keepAlive.isRunning ?? false)
         }
         observeLifecycle()

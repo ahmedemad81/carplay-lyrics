@@ -43,6 +43,9 @@ targets:
         UILaunchScreen: {}
         UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait]
         NSSupportsLiveActivities: true
+        # Shows Documents (the diagnostics log) in the Files app.
+        UIFileSharingEnabled: true
+        LSSupportsOpeningDocumentsInPlace: true
         LSApplicationQueriesSchemes: [spotify]
         UIAppFonts: [BarlowCondensed-ExtraBoldItalic.ttf, BarlowCondensed-BoldItalic.ttf, BarlowCondensed-SemiBold.ttf, Barlow-Light.ttf, Barlow-Regular.ttf, Barlow-Medium.ttf, Barlow-SemiBold.ttf]
         SpotifyClientID: $(SPOTIFY_CLIENT_ID)

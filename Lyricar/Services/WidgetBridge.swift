@@ -1,3 +1,4 @@
+// Changed from Lyricar: one reload per song, repeated when no widget has read the song.
 import Foundation
 import LyricsKit
 import WidgetKit
@@ -8,52 +9,69 @@ import WidgetKit
 @MainActor
 final class WidgetBridge {
     private let engine: LyricsEngine
+    private var lastReload: Date?
+    private var pendingDue: Date?
+    private var pendingReload: Task<Void, Never>?
+    private var retry: Task<Void, Never>?
+
+    /// One line per reload request, for the on-device diagnostics log.
+    var onEvent: ((String) -> Void)?
 
     init(engine: LyricsEngine) {
         self.engine = engine
         engine.observe { [weak self] change in
             switch change {
-            // A new track or newly arrived lyrics change what widgets show: reload now.
-            // Play-state changes (seeks, drift corrections) are rationed.
-            case .track, .lyrics: self?.publish(force: true)
-            case .playState: self?.publish()
+            case .track: self?.publish(.track)
+            case .lyrics: self?.publish(.lyrics)
+            case .playState: self?.publish(.playState)
             case .line, .status: break
             }
         }
     }
 
-    private var lastReload: Date?
-    private var lastTrackID: String?
-    private var pendingReload: Task<Void, Never>?
-
-    /// The snapshot is always saved; timeline reloads are rationed (WidgetKit grants about
-    /// 40 to 70 background reloads a day). A new track reloads at once; anything else at
-    /// most every 30 s, coalesced into one delayed reload.
-    /// `force`: user actions (a widget button, a style change); iOS grants reloads for those.
-    func publish(force: Bool = false) {
+    /// The snapshot is always saved, so a widget that reloads on its own is up to date.
+    /// Reload requests are rationed by `WidgetReloadPolicy`.
+    func publish(_ reason: WidgetReloadPolicy.Reason) {
         guard let snapshot = engine.snapshot() else { return }
         snapshot.save()
-        let trackID = engine.track?.id
+        if reason == .track { retry?.cancel() }
+
         let now = Date()
-        if force || trackID != lastTrackID || lastReload.map({ now.timeIntervalSince($0) >= 30 }) ?? true {
-            reload(trackID: trackID)
-            return
-        }
-        guard pendingReload == nil, let lastReload else { return }
-        let wait = 30 - now.timeIntervalSince(lastReload)
+        let due = WidgetReloadPolicy.dueDate(for: reason, now: now, lastReload: lastReload, pending: pendingDue)
+        guard due != pendingDue else { return }
+        pendingReload?.cancel()
+        pendingDue = due
+        guard due > now else { return reload() }
         pendingReload = Task { [weak self] in
-            try? await Task.sleep(for: .seconds(wait))
-            guard let self, !Task.isCancelled else { return }
-            self.engine.snapshot()?.save()
-            self.reload(trackID: self.engine.track?.id)
+            try? await Task.sleep(for: .seconds(due.timeIntervalSince(now)))
+            guard !Task.isCancelled else { return }
+            self?.reload()
         }
     }
 
-    private func reload(trackID: String?) {
-        pendingReload?.cancel()
+    private func reload() {
         pendingReload = nil
-        lastTrackID = trackID
-        lastReload = Date()
+        pendingDue = nil
+        guard let requested = requestReload() else { return }
+        retry?.cancel()
+        retry = Task { [weak self] in
+            for delay in WidgetReloadPolicy.retryDelays {
+                try? await Task.sleep(for: .seconds(delay))
+                guard !Task.isCancelled, !LyricsSnapshot.wasRead(since: requested) else { return }
+                self?.onEvent?("WIDGET not read after \(Int(delay)) s, asking again")
+                self?.requestReload()
+            }
+        }
+    }
+
+    /// Returns the date of the snapshot the widgets were asked to read.
+    @discardableResult
+    private func requestReload() -> Date? {
+        guard let snapshot = engine.snapshot() else { return nil }
+        snapshot.save()
+        lastReload = snapshot.updatedAt
         WidgetCenter.shared.reloadAllTimelines()
+        onEvent?("WIDGET reload requested lyrics=\(snapshot.document != nil)")
+        return snapshot.updatedAt
     }
 }
