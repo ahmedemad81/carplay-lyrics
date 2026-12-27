@@ -43,6 +43,7 @@ targets:
         UILaunchScreen: {}
         UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait]
         NSSupportsLiveActivities: true
+        NSSupportsLiveActivitiesFrequentUpdates: true
         # Shows Documents (the diagnostics log) in the Files app.
         UIFileSharingEnabled: true
         LSSupportsOpeningDocumentsInPlace: true
@@ -60,7 +61,9 @@ targets:
               - UISceneConfigurationName: CarPlay
                 UISceneClassName: CPTemplateApplicationScene
                 UISceneDelegateClassName: $(PRODUCT_MODULE_NAME).CarPlaySceneDelegate
-        UIBackgroundModes: [audio]
+        # Location, because iOS ignores Live Activity updates from an app that only plays audio.
+        UIBackgroundModes: [audio, location]
+        NSLocationWhenInUseUsageDescription: Keeps lyrics moving on the Lock Screen and CarPlay while you use other apps. Your position is never read, stored or sent.
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: $(LYRICAR_BUNDLE_PREFIX).lyricar

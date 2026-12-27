@@ -1,4 +1,5 @@
-// Changed from Lyricar: widget reloads name their reason and are logged.
+// Changed from Lyricar: widget reloads name their reason and are logged, and a location
+// session keeps the app running so iOS accepts Live Activity updates.
 import Foundation
 import LyricsKit
 import UIKit
@@ -23,6 +24,7 @@ final class AppModel {
     @ObservationIgnored let liveActivity: LiveActivityController
     @ObservationIgnored let widgets: WidgetBridge
     @ObservationIgnored let keepAlive = BackgroundKeepAlive()
+    @ObservationIgnored let location = LocationKeepAlive()
     @ObservationIgnored private(set) var auth: SpotifyAuth?
 
     private(set) var isConnected = false
@@ -111,6 +113,11 @@ final class AppModel {
     /// One place decides how hard to work: fast polling while any surface is visible,
     /// background keep-alive while music plays and something outside the app shows lyrics.
     @ObservationIgnored private var lastActiveAt: Date?
+
+    /// True when location is refused, which leaves the lock screen and CarPlay lyrics frozen.
+    private(set) var needsLocation = false
+    private var isKeptAlive: Bool { location.isRunning || keepAlive.isRunning }
+
     @ObservationIgnored private var livenessCheck: Task<Void, Never>?
 
     private func updateLiveness() {
@@ -123,7 +130,16 @@ final class AppModel {
         // the app, so a resume from the lock screen, the car or another device is picked up.
         let recentlyActive = lastActiveAt.map { Date().timeIntervalSince($0) < 30 * 60 } ?? false
         let wantsKeepAlive = isConnected && (liveActivityOn || carPlayConnected || (backgroundSync && recentlyActive))
-        wantsKeepAlive ? keepAlive.start() : keepAlive.stop()
+        if wantsKeepAlive {
+            // iOS ignores Live Activity updates from an app that only plays audio, so the
+            // silent audio runs only while there is no location session.
+            location.start()
+            location.isRunning ? keepAlive.stop() : keepAlive.start()
+        } else {
+            location.stop()
+            keepAlive.stop()
+        }
+        needsLocation = isConnected && location.isDenied
         // Nothing else re-evaluates the 30 minutes while paused; without this check the
         // keep-alive would run until the battery is empty.
         if wantsKeepAlive, livenessCheck == nil {
@@ -159,7 +175,7 @@ final class AppModel {
                     let now = Date()
                     if let last = self.lastLifecycleEvent, last.label == label, now.timeIntervalSince(last.at) < 1 { return }
                     self.lastLifecycleEvent = (label, now)
-                    Diagnostics.record("APP \(label) \(self.keepAlive.status)", keepAlive: self.keepAlive.isRunning)
+                    Diagnostics.record("APP \(label) location=\(self.location.isRunning) \(self.keepAlive.status)", keepAlive: self.isKeptAlive)
                 }
             }
         }
@@ -177,13 +193,20 @@ final class AppModel {
         }
         // One diagnostic line per poll result (line changes are too frequent to matter).
         engine.onPoll = { [weak self] summary in
-            Diagnostics.record(summary, keepAlive: self?.keepAlive.isRunning ?? false)
+            Diagnostics.record(summary, keepAlive: self?.isKeptAlive ?? false)
         }
         keepAlive.onEvent = { [weak self] event in
-            Diagnostics.record(event, keepAlive: self?.keepAlive.isRunning ?? false)
+            Diagnostics.record(event, keepAlive: self?.isKeptAlive ?? false)
         }
         widgets.onEvent = { [weak self] event in
-            Diagnostics.record(event, keepAlive: self?.keepAlive.isRunning ?? false)
+            Diagnostics.record(event, keepAlive: self?.isKeptAlive ?? false)
+        }
+        location.onEvent = { [weak self] event in
+            Diagnostics.record(event, keepAlive: self?.isKeptAlive ?? false)
+        }
+        location.onPermissionChange = { [weak self] in self?.updateLiveness() }
+        liveActivity.onEvent = { [weak self] event in
+            Diagnostics.record(event, keepAlive: self?.isKeptAlive ?? false)
         }
         observeLifecycle()
 
@@ -249,5 +272,6 @@ final class AppModel {
         liveActivityOn = false
         isConnected = false
         connectionNote = nil
+        updateLiveness()
     }
 }

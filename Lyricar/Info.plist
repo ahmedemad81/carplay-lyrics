@@ -39,7 +39,11 @@
 	<true/>
 	<key>LyricarAppGroup</key>
 	<string>group.$(LYRICAR_BUNDLE_PREFIX).lyricar</string>
+	<key>NSLocationWhenInUseUsageDescription</key>
+	<string>Keeps lyrics moving on the Lock Screen and CarPlay while you use other apps. Your position is never read, stored or sent.</string>
 	<key>NSSupportsLiveActivities</key>
+	<true/>
+	<key>NSSupportsLiveActivitiesFrequentUpdates</key>
 	<true/>
 	<key>SpotifyClientID</key>
 	<string>$(SPOTIFY_CLIENT_ID)</string>
@@ -75,6 +79,7 @@
 	<key>UIBackgroundModes</key>
 	<array>
 		<string>audio</string>
+		<string>location</string>
 	</array>
 	<key>UIFileSharingEnabled</key>
 	<true/>

@@ -1,3 +1,4 @@
+// Changed from Lyricar: logs whether iOS took the new song.
 import ActivityKit
 import Foundation
 import LyricsKit
@@ -15,6 +16,10 @@ final class LiveActivityController {
     private var stateTask: Task<Void, Never>?
     private var updateTask: Task<Void, Never>?
     private(set) var isEnabled = false
+    private var loggedTrack: String?
+
+    /// One line per song, for the on-device diagnostics log.
+    var onEvent: ((String) -> Void)?
 
     init(engine: LyricsEngine) {
         self.engine = engine
@@ -82,9 +87,13 @@ final class LiveActivityController {
             // One update at a time, in order: concurrent updates may land out of order and
             // leave an older line on screen.
             let previous = updateTask
-            updateTask = Task {
+            let isNewSong = state.trackName != loggedTrack
+            loggedTrack = state.trackName
+            updateTask = Task { [weak self] in
                 await previous?.value
                 await activity.update(content)
+                // iOS refuses an update without an error; the content then stays the old one.
+                if isNewSong { self?.onEvent?("ACTIVITY new song accepted=\(activity.content.state.trackName == state.trackName)") }
             }
         } else if areActivitiesAllowed, UIApplication.shared.applicationState != .background {
             // Requests from the background always fail; the next foreground push retries.

@@ -1,5 +1,7 @@
+// Changed from Lyricar: offers the location setting when it is refused.
 import LyricsKit
 import SwiftUI
+import UIKit
 
 enum LyricMode: String, CaseIterable, Identifiable {
     case karaoke = "Karaoke"
@@ -77,6 +79,9 @@ struct NowPlayingView: View {
                     }
                 }
                 Toggle("Stay in sync in background", isOn: Binding(get: { model.backgroundSync }, set: { model.backgroundSync = $0 }))
+                if model.needsLocation, let settings = URL(string: UIApplication.openSettingsURLString) {
+                    Link(destination: settings) { Label("Allow location for lock screen lyrics", systemImage: "location") }
+                }
                 Button("Disconnect Spotify", systemImage: "rectangle.portrait.and.arrow.right", role: .destructive) {
                     Task { await model.signOut() }
                 }
