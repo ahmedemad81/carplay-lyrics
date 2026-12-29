@@ -27,6 +27,8 @@ and this project adheres to
 
 ### Added
 
+- Widgets, also on CarPlay, get the lyrics of the next two songs in advance, so
+  they can move on to the next song even when iOS refuses to refresh them.
 - Six new styles: Aurora (the playing cover blurred behind the lyrics), Stage (a
   karaoke bar with the sung part filling in neon), Amber, Paper, Sunset and
   Glacier. There are now fourteen, on the phone, widgets, the Live Activity and

@@ -1,4 +1,4 @@
-// Changed from Lyricar: tells the app which snapshot was read.
+// Changed from Lyricar: tells the app which snapshot was read, and goes on into the next songs.
 import AppIntents
 import LyricsKit
 import SwiftUI
@@ -35,8 +35,12 @@ struct LyricWidgetIntent: WidgetConfigurationIntent {
 
 /// Precomputes one entry per upcoming lyric line from the snapshot the app wrote.
 /// The widget therefore follows the song on its own; the app only reloads it when
-/// the timeline changes (track, lyrics, pause, seek, style).
+/// the timeline changes (track, lyrics, pause, seek, style). The timeline goes on into the
+/// next songs, because iOS often refuses that reload while the phone is locked.
 struct LyricProvider: AppIntentTimelineProvider {
+    /// The widget's kind, for the read receipt.
+    let kind: String
+
     func placeholder(in context: Context) -> LyricEntry {
         LyricEntry(date: .now, snapshot: .placeholder, lineIndex: 1, theme: .current)
     }
@@ -52,19 +56,10 @@ struct LyricProvider: AppIntentTimelineProvider {
         guard let snapshot = LyricsSnapshot.load() else {
             return Timeline(entries: [LyricEntry(date: .now, snapshot: nil, lineIndex: nil, theme: theme)], policy: .never)
         }
-        snapshot.markRead()
-        var entries = snapshot.timeline(from: .now).map { LyricEntry(date: $0.date, snapshot: snapshot, lineIndex: $0.lineIndex, theme: theme) }
-        guard snapshot.isPlaying, snapshot.trackEndDate > .now else {
-            return Timeline(entries: entries, policy: .never)
-        }
-        // A song longer than one timeline continues from its last entry; otherwise ask again
-        // just after the track ends. The app saves every snapshot even when iOS denies it a
-        // reload, so this picks up the next song without the app.
-        if entries.count >= LyricsSnapshot.timelineLimit, let last = entries.last {
-            return Timeline(entries: entries, policy: .after(last.date))
-        }
-        entries.append(LyricEntry(date: snapshot.trackEndDate, snapshot: snapshot, lineIndex: nil, theme: theme))
-        return Timeline(entries: entries, policy: .after(snapshot.trackEndDate.addingTimeInterval(2)))
+        snapshot.markRead(by: kind)
+        let schedule = snapshot.schedule(from: .now)
+        let entries = schedule.lines.map { LyricEntry(date: $0.date, snapshot: $0.song, lineIndex: $0.lineIndex, theme: theme) }
+        return Timeline(entries: entries, policy: schedule.refreshDate.map { TimelineReloadPolicy.after($0) } ?? .never)
     }
 }
 
@@ -72,7 +67,7 @@ struct LyricProvider: AppIntentTimelineProvider {
 
 struct LineWidget: Widget {
     var body: some WidgetConfiguration {
-        AppIntentConfiguration(kind: "lyricar.line", intent: LyricWidgetIntent.self, provider: LyricProvider()) { entry in
+        AppIntentConfiguration(kind: "lyricar.line", intent: LyricWidgetIntent.self, provider: LyricProvider(kind: "lyricar.line")) { entry in
             LineWidgetView(entry: entry)
                 .containerBackground(entry.theme.background, for: .widget)
         }
@@ -86,7 +81,7 @@ struct LineWidget: Widget {
 
 struct VerseWidget: Widget {
     var body: some WidgetConfiguration {
-        AppIntentConfiguration(kind: "lyricar.verse", intent: LyricWidgetIntent.self, provider: LyricProvider()) { entry in
+        AppIntentConfiguration(kind: "lyricar.verse", intent: LyricWidgetIntent.self, provider: LyricProvider(kind: "lyricar.verse")) { entry in
             VerseWidgetView(entry: entry)
                 .containerBackground(entry.theme.background, for: .widget)
         }
@@ -100,7 +95,7 @@ struct VerseWidget: Widget {
 
 struct UpNextWidget: Widget {
     var body: some WidgetConfiguration {
-        AppIntentConfiguration(kind: "lyricar.upnext", intent: LyricWidgetIntent.self, provider: LyricProvider()) { entry in
+        AppIntentConfiguration(kind: "lyricar.upnext", intent: LyricWidgetIntent.self, provider: LyricProvider(kind: "lyricar.upnext")) { entry in
             UpNextWidgetView(entry: entry)
                 .containerBackground(entry.theme.background, for: .widget)
         }
@@ -114,7 +109,7 @@ struct UpNextWidget: Widget {
 
 struct KaraokeWidget: Widget {
     var body: some WidgetConfiguration {
-        AppIntentConfiguration(kind: "lyricar.karaoke", intent: LyricWidgetIntent.self, provider: LyricProvider()) { entry in
+        AppIntentConfiguration(kind: "lyricar.karaoke", intent: LyricWidgetIntent.self, provider: LyricProvider(kind: "lyricar.karaoke")) { entry in
             KaraokeWidgetView(entry: entry)
                 .containerBackground(entry.theme.background, for: .widget)
         }
@@ -128,7 +123,7 @@ struct KaraokeWidget: Widget {
 
 struct RemoteWidget: Widget {
     var body: some WidgetConfiguration {
-        AppIntentConfiguration(kind: "lyricar.remote", intent: LyricWidgetIntent.self, provider: LyricProvider()) { entry in
+        AppIntentConfiguration(kind: "lyricar.remote", intent: LyricWidgetIntent.self, provider: LyricProvider(kind: "lyricar.remote")) { entry in
             RemoteWidgetView(entry: entry)
                 .containerBackground(entry.theme.background, for: .widget)
         }
@@ -142,7 +137,7 @@ struct RemoteWidget: Widget {
 
 struct GaugeWidget: Widget {
     var body: some WidgetConfiguration {
-        AppIntentConfiguration(kind: "lyricar.gauge", intent: LyricWidgetIntent.self, provider: LyricProvider()) { entry in
+        AppIntentConfiguration(kind: "lyricar.gauge", intent: LyricWidgetIntent.self, provider: LyricProvider(kind: "lyricar.gauge")) { entry in
             GaugeWidgetView(entry: entry)
                 .containerBackground(entry.theme.background, for: .widget)
         }

@@ -1,4 +1,5 @@
-// Changed from Lyricar: one reload per song, repeated when no widget has read the song.
+// Changed from Lyricar: one reload per song, repeated when no widget has read the song or
+// had it scheduled ahead.
 import Foundation
 import LyricsKit
 import WidgetKit
@@ -10,6 +11,7 @@ import WidgetKit
 final class WidgetBridge {
     private let engine: LyricsEngine
     private var lastReload: Date?
+    private var lastUpcoming: [UpcomingSong]?
     private var pendingDue: Date?
     private var pendingReload: Task<Void, Never>?
     private var retry: Task<Void, Never>?
@@ -24,6 +26,7 @@ final class WidgetBridge {
             case .track: self?.publish(.track)
             case .lyrics: self?.publish(.lyrics)
             case .playState: self?.publish(.playState)
+            case .upcoming: self?.publish(.upcoming)
             case .line, .status: break
             }
         }
@@ -35,6 +38,10 @@ final class WidgetBridge {
         guard let snapshot = engine.snapshot() else { return }
         snapshot.save()
         if reason == .track { retry?.cancel() }
+        // The reload waiting for this song's lyrics will carry the next songs as well.
+        if reason == .upcoming, pendingDue != nil, engine.status == .loadingLyrics { return }
+        // The queue is read twice per song; without news it is not worth a reload.
+        if reason == .upcoming, pendingDue == nil, snapshot.upcoming == lastUpcoming { return }
 
         let now = Date()
         let due = WidgetReloadPolicy.dueDate(for: reason, now: now, lastReload: lastReload, pending: pendingDue)
@@ -57,7 +64,19 @@ final class WidgetBridge {
         retry = Task { [weak self] in
             for delay in WidgetReloadPolicy.retryDelays {
                 try? await Task.sleep(for: .seconds(delay))
-                guard !Task.isCancelled, !LyricsSnapshot.wasRead(since: requested) else { return }
+                guard !Task.isCancelled else { return }
+                let readers = LyricsSnapshot.readers(since: requested)
+                guard readers.isEmpty else {
+                    self?.onEvent?("WIDGET read by=\(readers.joined(separator: ","))")
+                    return
+                }
+                // Only a widget still on an earlier song had this one scheduled ahead. One that
+                // read this song may lack the next songs, so it is asked again.
+                if let actual = self?.engine.snapshot(), let shown = LyricsSnapshot.lastRead(),
+                   shown.trackID != actual.trackID, shown.predicts(actual) {
+                    self?.onEvent?("WIDGET reload refused, song was scheduled ahead")
+                    return
+                }
                 self?.onEvent?("WIDGET not read after \(Int(delay)) s, asking again")
                 self?.requestReload()
             }
@@ -70,8 +89,9 @@ final class WidgetBridge {
         guard let snapshot = engine.snapshot() else { return nil }
         snapshot.save()
         lastReload = snapshot.updatedAt
+        lastUpcoming = snapshot.upcoming
         WidgetCenter.shared.reloadAllTimelines()
-        onEvent?("WIDGET reload requested lyrics=\(snapshot.document != nil)")
+        onEvent?("WIDGET reload requested lyrics=\(snapshot.document != nil) next=\(snapshot.upcoming?.count ?? 0)")
         return snapshot.updatedAt
     }
 }

@@ -1,3 +1,4 @@
+// Changed from Lyricar: shares the status check and the track decoding with the queue request.
 import Foundation
 
 public struct SpotifyTrack: Codable, Hashable, Sendable {
@@ -76,19 +77,7 @@ public struct SpotifyClient: NowPlayingSource {
         let started = Date()
         let (data, response) = try await session.data(for: request)
         let finished = Date()
-        let status = (response as? HTTPURLResponse)?.statusCode ?? 0
-
-        switch status {
-        case 200: break
-        case 204: return nil
-        case 401:
-            await tokens.invalidateAccessToken()
-            throw SpotifyError.unauthorized
-        case 429:
-            let retry = (response as? HTTPURLResponse)?.value(forHTTPHeaderField: "Retry-After").flatMap(TimeInterval.init) ?? 5
-            throw SpotifyError.rateLimited(retryAfter: retry)
-        default: throw SpotifyError.http(status)
-        }
+        guard try await checkStatus(of: response) == 200 else { return nil }
 
         let midpoint = started.addingTimeInterval(finished.timeIntervalSince(started) / 2)
         let rtt = Int(finished.timeIntervalSince(started) * 1000)
@@ -98,21 +87,28 @@ public struct SpotifyClient: NowPlayingSource {
         return result
     }
 
+    /// Returns 200, or 204 for "nothing playing"; every other answer throws.
+    func checkStatus(of response: URLResponse) async throws -> Int {
+        let status = (response as? HTTPURLResponse)?.statusCode ?? 0
+        switch status {
+        case 200, 204: return status
+        case 401:
+            await tokens.invalidateAccessToken()
+            throw SpotifyError.unauthorized
+        case 429:
+            let retry = (response as? HTTPURLResponse)?.value(forHTTPHeaderField: "Retry-After").flatMap(TimeInterval.init) ?? 5
+            throw SpotifyError.rateLimited(retryAfter: retry)
+        default: throw SpotifyError.http(status)
+        }
+    }
+
     static func decode(_ data: Data, sampledAt: Date) throws -> NowPlaying? {
         let payload = try JSONDecoder().decode(CurrentlyPlayingPayload.self, from: data)
-        guard let item = payload.item, payload.currently_playing_type == "track", let id = item.id else { return nil }
-        let track = SpotifyTrack(
-            id: id,
-            name: item.name,
-            artists: item.artists.map(\.name),
-            album: item.album?.name ?? "",
-            artworkURL: item.album?.images.first.flatMap { URL(string: $0.url) },
-            durationMs: item.duration_ms
-        )
+        guard payload.currently_playing_type == "track", let track = payload.item?.track else { return nil }
         let sample = PlaybackSample(
-            trackID: id,
+            trackID: track.id,
             progressMs: payload.progress_ms ?? 0,
-            durationMs: item.duration_ms,
+            durationMs: track.durationMs,
             isPlaying: payload.is_playing,
             sampledAt: sampledAt
         )
@@ -134,6 +130,19 @@ struct CurrentlyPlayingPayload: Decodable {
         let duration_ms: Int
         let artists: [Artist]
         let album: Album?
+
+        /// Nil for local files, which have no ID.
+        var track: SpotifyTrack? {
+            guard let id else { return nil }
+            return SpotifyTrack(
+                id: id,
+                name: name,
+                artists: artists.map(\.name),
+                album: album?.name ?? "",
+                artworkURL: album?.images.first.flatMap { URL(string: $0.url) },
+                durationMs: duration_ms
+            )
+        }
     }
     let progress_ms: Int?
     let is_playing: Bool

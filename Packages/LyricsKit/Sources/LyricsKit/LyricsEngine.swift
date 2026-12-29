@@ -1,3 +1,4 @@
+// Changed from Lyricar: looks up the next songs in the queue ahead of time.
 import Foundation
 import Observation
 import os
@@ -20,7 +21,7 @@ public final class LyricsEngine {
     }
 
     public enum Change: Sendable {
-        case track, lyrics, line, playState, status
+        case track, lyrics, line, playState, status, upcoming
     }
 
     public private(set) var track: SpotifyTrack?
@@ -37,6 +38,10 @@ public final class LyricsEngine {
     @ObservationIgnored private var tickTask: Task<Void, Never>?
     @ObservationIgnored private var observers: [UUID: (Change) -> Void] = [:]
 
+    /// The songs after the current one, with lyrics, so widgets can change song on their own.
+    @ObservationIgnored public private(set) var upcoming: [UpcomingSong] = []
+    @ObservationIgnored private var upcomingTask: Task<Void, Never>?
+    @ObservationIgnored private var queueRecheckFor: String?
     @ObservationIgnored private var endOfTrackPollFor: String?
     /// Called with a one-line summary after every Spotify poll that returned a track.
     @ObservationIgnored public var onPoll: ((String) -> Void)?
@@ -206,8 +211,8 @@ public final class LyricsEngine {
         notify(.playState)
     }
 
-    private func loadOffset(for trackID: String) {
-        offsetMs = (offsets.dictionary(forKey: Self.offsetsKey) as? [String: Int])?[trackID] ?? 0
+    private func storedOffset(for trackID: String) -> Int {
+        (offsets.dictionary(forKey: Self.offsetsKey) as? [String: Int])?[trackID] ?? 0
     }
 
     // MARK: Lifecycle
@@ -224,6 +229,7 @@ public final class LyricsEngine {
         track = nil
         document = nil
         currentIndex = nil
+        upcoming = []
         set(.signedOut)
     }
 
@@ -236,6 +242,7 @@ public final class LyricsEngine {
     public func stop() {
         pollTask?.cancel()
         tickTask?.cancel()
+        upcomingTask?.cancel()
         pollTask = nil
         tickTask = nil
     }
@@ -282,7 +289,10 @@ public final class LyricsEngine {
             durationMs: track.durationMs,
             trackStartDate: trackStartDate() ?? now,
             pausedPositionMs: positionMs(at: now) ?? 0,
-            updatedAt: now
+            updatedAt: now,
+            trackID: track.id,
+            offsetMs: offsetMs,
+            upcoming: upcoming
         )
     }
 
@@ -332,6 +342,7 @@ public final class LyricsEngine {
         while !Task.isCancelled {
             updateIndex()
             pollAtTrackEnd()
+            recheckQueueNearEnd()
             try? await Task.sleep(for: tickDelay)
         }
     }
@@ -356,6 +367,8 @@ public final class LyricsEngine {
                 document = nil
                 currentIndex = nil
                 isPlaying = false
+                upcoming = []
+                upcomingTask?.cancel()
                 clock.reset()
                 notify(.track)
                 set(.nothingPlaying)
@@ -375,11 +388,14 @@ public final class LyricsEngine {
 
         if isNewTrack {
             track = now.track
-            loadOffset(for: now.track.id)
+            offsetMs = storedOffset(for: now.track.id)
+            queueRecheckFor = nil
+            upcoming = upcoming.first?.trackID == now.track.id ? Array(upcoming.dropFirst()) : []
             document = nil
             currentIndex = nil
             notify(.track)
             loadLyrics(for: now.track)
+            loadUpcoming(after: now.track)
         } else if status == .signedOut || status == .nothingPlaying || status == .idle {
             // A poll answered again after a rejected token: same track, so nothing above
             // reset the status, and the phone would keep saying "signed out".
@@ -408,8 +424,7 @@ public final class LyricsEngine {
             do {
                 let document = try await lyricsSource.lyrics(for: track)
                 guard let self else { return }
-                if self.cache.count >= 200 { self.cache.removeAll(keepingCapacity: true) }
-                self.cache[track.id] = document
+                self.remember(document, for: track.id)
                 self.setDocument(document, for: track.id)
             } catch {
                 // Network trouble is not an answer: leave it uncached and ask again while
@@ -431,6 +446,87 @@ public final class LyricsEngine {
         notify(.lyrics)
         set(document == nil ? .noLyrics : .ready)
         updateIndex()
+    }
+
+    private func remember(_ document: LyricsDocument?, for trackID: String) {
+        if cache.count >= 200 { cache.removeAll(keepingCapacity: true) }
+        cache[trackID] = .some(document)
+    }
+
+    // MARK: Upcoming songs
+
+    /// Two songs ahead: with the current one, that usually fits one widget timeline.
+    static let upcomingCount = 2
+    /// Waits before each queue request. Spotify needs a moment after a song change.
+    nonisolated static let queueDelays: [Duration] = [.milliseconds(500), .seconds(2), .seconds(5)]
+    /// How long before the end the queue is read again, for songs added or shuffled since.
+    static let queueRecheckMs = 20_000
+
+    private func loadUpcoming(after track: SpotifyTrack) {
+        upcomingTask?.cancel()
+        guard let source = spotify as? QueueProviding else { return }
+        upcomingTask = Task { [weak self] in
+            guard let tracks = await self?.queue(from: source, after: track),
+                  let songs = await self?.lookUp(Array(tracks.prefix(Self.upcomingCount))),
+                  let self, !Task.isCancelled, self.track?.id == track.id else { return }
+            self.upcoming = songs
+            self.onPoll?("QUEUE next=\(songs.count) withLyrics=\(songs.filter { $0.document != nil }.count)")
+            self.notify(.upcoming)
+        }
+    }
+
+    /// Nil when Spotify gave no usable queue: widgets then reload per song, as before.
+    private func queue(from source: QueueProviding, after track: SpotifyTrack) async -> [SpotifyTrack]? {
+        for delay in Self.queueDelays {
+            try? await Task.sleep(for: delay)
+            guard !Task.isCancelled, self.track?.id == track.id else { return nil }
+            do {
+                if let tracks = try await source.upcomingTracks(after: track) { return tracks }
+            } catch {
+                guard !Task.isCancelled else { return nil }
+                onPoll?("QUEUE error \(error)")
+                // Asking again would only lengthen the wait Spotify imposes.
+                if case SpotifyError.rateLimited(_) = error { return nil }
+            }
+        }
+        onPoll?("QUEUE unavailable")
+        return nil
+    }
+
+    /// "No lyrics" is an answer worth keeping; a network failure is not.
+    private enum LookUp: Sendable {
+        case answered(String, LyricsDocument?)
+        case failed
+    }
+
+    private func lookUp(_ tracks: [SpotifyTrack]) async -> [UpcomingSong] {
+        let missing = tracks.filter { cache[$0.id] == nil }
+        await withTaskGroup(of: LookUp.self) { [lyricsSource] group in
+            for track in missing {
+                group.addTask {
+                    do {
+                        return .answered(track.id, try await lyricsSource.lyrics(for: track))
+                    } catch {
+                        return .failed
+                    }
+                }
+            }
+            for await result in group {
+                // A failed lookup stays uncached, so it is tried again when the song starts.
+                if case .answered(let id, let document) = result { remember(document, for: id) }
+            }
+        }
+        return tracks.map {
+            UpcomingSong(trackID: $0.id, trackName: $0.name, artist: $0.artistLine, durationMs: $0.durationMs,
+                         offsetMs: storedOffset(for: $0.id), document: cache[$0.id] ?? nil)
+        }
+    }
+
+    private func recheckQueueNearEnd() {
+        guard isPlaying, let track, queueRecheckFor != track.id,
+              let position = clock.position(at: Date()), position >= track.durationMs - Self.queueRecheckMs else { return }
+        queueRecheckFor = track.id
+        loadUpcoming(after: track)
     }
 
     /// The next track starts the moment this one ends; ask right then instead of

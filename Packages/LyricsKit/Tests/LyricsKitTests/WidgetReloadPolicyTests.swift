@@ -17,8 +17,13 @@ import Testing
         #expect(due(.track) == 3)
     }
 
-    @Test func lyricsReplaceTheWaitOfTheNewSong() {
-        #expect(due(.lyrics, last: 1, pending: 2.4) == 0.5)
+    @Test func lyricsWaitForTheNextSongs() {
+        #expect(due(.lyrics, last: 1, pending: 2.75) == 2.5)
+        #expect(due(.lyrics, last: 1, pending: 2.25) == 2.25)
+    }
+
+    @Test func knownNextSongsEndTheWait() {
+        #expect(due(.upcoming, last: 1, pending: 2.4) == 0.5)
     }
 
     @Test func skippingSongsStartsTheWaitAgain() {
@@ -48,8 +53,10 @@ import Testing
         var snapshot = LyricsSnapshot.placeholder
         snapshot.updatedAt = now
         #expect(!LyricsSnapshot.wasRead(since: now, in: defaults))
-        snapshot.markRead(in: defaults)
+        snapshot.markRead(by: "lyricar.line", in: defaults)
         #expect(LyricsSnapshot.wasRead(since: now, in: defaults))
         #expect(!LyricsSnapshot.wasRead(since: now.addingTimeInterval(1), in: defaults))
+        #expect(LyricsSnapshot.readers(since: now, in: defaults) == ["lyricar.line"])
+        #expect(LyricsSnapshot.lastRead(in: defaults) == snapshot)
     }
 }

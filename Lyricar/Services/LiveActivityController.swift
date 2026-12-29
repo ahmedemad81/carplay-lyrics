@@ -49,7 +49,7 @@ final class LiveActivityController {
         isEnabled = enabled
         if enabled {
             observer = engine.observe { [weak self] change in
-                guard change != .status else { return }
+                guard change != .status, change != .upcoming else { return }
                 self?.push()
             }
             push()

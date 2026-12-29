@@ -8,6 +8,8 @@ public enum WidgetReloadPolicy {
         case track
         /// The lyrics lookup answered, with or without lyrics.
         case lyrics
+        /// The songs after this one are known, so one reload can cover them too.
+        case upcoming
         /// Pause, resume, seek or a drift correction.
         case playState
         /// A widget button or a style change: the user is waiting.
@@ -16,6 +18,8 @@ public enum WidgetReloadPolicy {
 
     /// How long a new song waits for its lyrics before the widget shows the title alone.
     static let lyricsGrace: TimeInterval = 3
+    /// How long finished lyrics wait for the next songs, to share one reload.
+    static let queueGrace: TimeInterval = 2.5
     /// Lets the changes that arrive together (lyrics, play state) share one reload.
     static let settleTime: TimeInterval = 0.5
     static let playStateInterval: TimeInterval = 30
@@ -28,7 +32,8 @@ public enum WidgetReloadPolicy {
     public static func delay(for reason: Reason, sinceLastReload elapsed: TimeInterval?) -> TimeInterval {
         switch reason {
         case .userAction: return 0
-        case .lyrics: return settleTime
+        case .lyrics: return queueGrace
+        case .upcoming: return settleTime
         case .track: return lyricsGrace
         case .playState: return max(settleTime, playStateInterval - (elapsed ?? playStateInterval))
         }

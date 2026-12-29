@@ -1,3 +1,4 @@
+// Changed from Lyricar: ignores news about the next songs.
 import CarPlay
 import os
 import LyricsKit
@@ -70,6 +71,8 @@ final class CarPlayLyricsController {
             renderStage()
         case .track, .lyrics, .status, .playState:
             renderAll()
+        case .upcoming:
+            break
         }
     }
 
