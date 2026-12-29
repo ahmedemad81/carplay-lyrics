@@ -51,6 +51,31 @@ private func document(_ starts: [Int], _ name: String) -> LyricsDocument {
         #expect(schedule.lines.map { seconds($0.date) } == [5, 38, 100, 109, 119, 150, 200])
     }
 
+    @Test func aLeadShowsLinesSoonerButKeepsTheEnd() {
+        let schedule = snapshot().schedule(from: start.addingTimeInterval(5), lead: 0.75)
+        #expect(schedule.lines.map { seconds($0.date) } == [5, 39.25, 99.25, 109.25, 119.25, 149.25, 200])
+        #expect(schedule.lines.map(\.lineIndex) == [0, 1, nil, 0, 1, nil, nil])
+        #expect(seconds(schedule.refreshDate) == 102)
+    }
+
+    @Test func aLeadShowsALineThatIsAboutToStart() {
+        let schedule = snapshot().schedule(from: start.addingTimeInterval(39.5), lead: 0.75)
+        #expect(schedule.lines.first?.lineIndex == 1)
+        #expect(seconds(schedule.lines.first?.date) == 39.5)
+    }
+
+    @Test func aLeadPastTheEndOfASongGoesOnWithTheNextOne() {
+        let schedule = snapshot().schedule(from: start.addingTimeInterval(99.5), lead: 0.75)
+        #expect(schedule.lines.first?.song.trackName == "B")
+        #expect(seconds(schedule.refreshDate) == 102)
+    }
+
+    @Test func aLeadDoesNotMovePausedLyrics() {
+        let schedule = snapshot(isPlaying: false).schedule(from: start, lead: 0.75)
+        #expect(schedule.lines.map(\.lineIndex) == [1])
+        #expect(seconds(schedule.lines.first?.date) == 0)
+    }
+
     @Test func aFullTimelineAsksAgainAtItsLastLine() {
         let schedule = snapshot().schedule(from: start.addingTimeInterval(5), limit: 2)
         #expect(schedule.lines.count == 2)

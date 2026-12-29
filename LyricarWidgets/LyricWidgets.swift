@@ -1,4 +1,5 @@
-// Changed from Lyricar: tells the app which snapshot was read, and goes on into the next songs.
+// Changed from Lyricar: tells the app which snapshot was read, goes on into the next
+// songs, and shows lines a little sooner because iOS draws them late.
 import AppIntents
 import LyricsKit
 import SwiftUI
@@ -47,7 +48,7 @@ struct LyricProvider: AppIntentTimelineProvider {
 
     func snapshot(for configuration: LyricWidgetIntent, in context: Context) async -> LyricEntry {
         let snapshot = context.isPreview ? .placeholder : (LyricsSnapshot.load() ?? .placeholder)
-        let index = snapshot.document?.lineIndex(at: snapshot.positionMs(at: .now))
+        let index = snapshot.document?.lineIndex(at: snapshot.positionMs(at: .now.addingTimeInterval(LyricsSnapshot.widgetLead)))
         return LyricEntry(date: .now, snapshot: snapshot, lineIndex: index, theme: configuration.theme)
     }
 
@@ -57,7 +58,7 @@ struct LyricProvider: AppIntentTimelineProvider {
             return Timeline(entries: [LyricEntry(date: .now, snapshot: nil, lineIndex: nil, theme: theme)], policy: .never)
         }
         snapshot.markRead(by: kind)
-        let schedule = snapshot.schedule(from: .now)
+        let schedule = snapshot.schedule(from: .now, lead: LyricsSnapshot.widgetLead)
         let entries = schedule.lines.map { LyricEntry(date: $0.date, snapshot: $0.song, lineIndex: $0.lineIndex, theme: theme) }
         return Timeline(entries: entries, policy: schedule.refreshDate.map { TimelineReloadPolicy.after($0) } ?? .never)
     }

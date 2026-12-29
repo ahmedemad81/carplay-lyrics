@@ -29,6 +29,8 @@ and this project adheres to
 
 - Widgets, also on CarPlay, get the lyrics of the next two songs in advance, so
   they can move on to the next song even when iOS refuses to refresh them.
+- Widgets show each line 0.75 s sooner, because iOS draws them late. The app and
+  the Live Activity keep their timing.
 - Six new styles: Aurora (the playing cover blurred behind the lyrics), Stage (a
   karaoke bar with the sung part filling in neon), Amber, Paper, Sunset and
   Glacier. There are now fourteen, on the phone, widgets, the Live Activity and

@@ -57,10 +57,15 @@ extension LyricsSnapshot {
         }
     }
 
-    /// Every line from `now` on, across the current and the upcoming songs, up to `limit`.
+    /// iOS draws a widget's lines late, by about this much on the user's iPhone. Widgets
+    /// schedule them that much sooner; the app and the Live Activity do not need it.
+    public static let widgetLead: TimeInterval = 0.75
+
+    /// Every line from `now` on, across the current and the upcoming songs, up to `limit`,
+    /// each shown `lead` seconds before it is sung.
     /// The refresh is due when the current song ends, although the lines go on: a refused
     /// refresh then costs nothing as long as the queue was right.
-    public func schedule(from now: Date, limit: Int = timelineLimit) -> WidgetSchedule {
+    public func schedule(from now: Date, lead: TimeInterval = 0, limit: Int = timelineLimit) -> WidgetSchedule {
         let songs = songsInOrder()
         guard let first = songs.firstIndex(where: { $0.isPlaying && $0.audioEndDate > now }) else {
             let last = songs[songs.count - 1]
@@ -70,10 +75,10 @@ extension LyricsSnapshot {
 
         var lines: [ScheduledLine] = []
         for (index, song) in songs.enumerated().dropFirst(first) where lines.count < limit {
-            let start = index == first ? now : songs[index - 1].audioEndDate
+            let start = index == first ? now.addingTimeInterval(lead) : songs[index - 1].audioEndDate
             lines += song.timeline(from: start, limit: limit - lines.count)
                 .filter { $0.date < song.audioEndDate }
-                .map { ScheduledLine(date: $0.date, lineIndex: $0.lineIndex, song: song) }
+                .map { ScheduledLine(date: $0.date.addingTimeInterval(-lead), lineIndex: $0.lineIndex, song: song) }
         }
 
         let songEnd = songs[first].audioEndDate.addingTimeInterval(2)
