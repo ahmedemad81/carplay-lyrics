@@ -58,7 +58,7 @@ struct LyricProvider: AppIntentTimelineProvider {
             return Timeline(entries: [LyricEntry(date: .now, snapshot: nil, lineIndex: nil, theme: theme)], policy: .never)
         }
         snapshot.markRead(by: kind)
-        let schedule = snapshot.schedule(from: .now, lead: LyricsSnapshot.widgetLead)
+        let schedule = snapshot.schedule(from: .now, lead: LyricsSnapshot.widgetLead, limit: snapshot.timelineLimit(for: kind))
         let entries = schedule.lines.map { LyricEntry(date: $0.date, snapshot: $0.song, lineIndex: $0.lineIndex, theme: theme) }
         return Timeline(entries: entries, policy: schedule.refreshDate.map { TimelineReloadPolicy.after($0) } ?? .never)
     }

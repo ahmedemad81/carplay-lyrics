@@ -33,6 +33,9 @@ and this project adheres to
   example when it still shows the old song after a skip.
 - Widgets show each line 0.75 s sooner, because iOS draws them late. The app and
   the Live Activity keep their timing.
+- On trial: while CarPlay is connected, Lyric Line is redrawn at every line, because
+  CarPlay does not step through a widget's lines by itself. It ends by itself when iOS
+  stops answering, until you tap the widget, open Lyricar or reconnect CarPlay.
 - Six new styles: Aurora (the playing cover blurred behind the lyrics), Stage (a
   karaoke bar with the sung part filling in neon), Amber, Paper, Sunset and
   Glacier. There are now fourteen, on the phone, widgets, the Live Activity and
@@ -54,6 +57,8 @@ and this project adheres to
 
 ### Changed
 
+- The silent audio now runs beside the location session while music plays, and for 30
+  minutes after. On a test drive with location alone, iOS refused nearly every widget refresh.
 - Lyricar asks iOS to refresh widgets only when one shows the wrong song, and no
   longer repeats a refused request every few seconds. iOS limits these requests
   per day, so asking often may use them up.

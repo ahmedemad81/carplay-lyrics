@@ -30,6 +30,11 @@ final class BackgroundKeepAlive {
 
     /// One line per state change, for the on-device diagnostics log.
     var onEvent: ((String) -> Void)?
+    /// The sound goes somewhere else, such as to the car.
+    var onRouteChange: (() -> Void)?
+
+    /// True while the sound plays through CarPlay. Needs no CarPlay entitlement.
+    var isInCar: Bool { AVAudioSession.sharedInstance().currentRoute.outputs.contains { $0.portType == .carAudio } }
 
     init() {
         let center = NotificationCenter.default
@@ -47,7 +52,10 @@ final class BackgroundKeepAlive {
                 }
             },
             center.addObserver(forName: AVAudioSession.routeChangeNotification, object: session, queue: .main) { [weak self] _ in
-                MainActor.assumeIsolated { self?.restartIfNeeded(reason: "route change") }
+                MainActor.assumeIsolated {
+                    self?.restartIfNeeded(reason: "route change")
+                    self?.onRouteChange?()
+                }
             },
             center.addObserver(forName: AVAudioSession.mediaServicesWereResetNotification, object: session, queue: .main) { [weak self] _ in
                 MainActor.assumeIsolated { self?.rebuild(reason: "media services reset") }

@@ -149,14 +149,16 @@ final class AppModel {
         let hasLiveActivity = liveActivityOn && (phoneActive || liveActivity.isShowing)
         let wantsKeepAlive = isConnected && (hasLiveActivity || carPlayConnected || (backgroundSync && recentlyActive))
         if wantsKeepAlive {
-            // iOS ignores Live Activity updates from an app that only plays audio, so the
-            // silent audio runs only while there is no location session.
+            // Both run while music plays: iOS ignores Live Activity updates from an app that
+            // only plays audio, and refused nearly every widget reload with location alone.
+            // Later, for a paused Live Activity, location is enough.
             location.start()
-            location.isRunning ? keepAlive.stop() : keepAlive.start()
+            recentlyActive || !location.isRunning ? keepAlive.start() : keepAlive.stop()
         } else {
             location.stop()
             keepAlive.stop()
         }
+        updateLineRefresh()
         needsLocation = isConnected && location.isDenied
         // Nothing else re-evaluates the 30 minutes while paused; without this check the
         // keep-alive would run until the battery is empty.
@@ -171,6 +173,10 @@ final class AppModel {
             livenessCheck?.cancel()
             livenessCheck = nil
         }
+    }
+
+    private func updateLineRefresh() {
+        widgets.setLineRefresh(isInCar: keepAlive.isInCar, isAudioPlaying: keepAlive.isRunning)
     }
 
     @ObservationIgnored private var lifecycleObservers: [NSObjectProtocol] = []
@@ -215,7 +221,9 @@ final class AppModel {
         }
         keepAlive.onEvent = { [weak self] event in
             Diagnostics.record(event, keepAlive: self?.isKeptAlive ?? false)
+            self?.updateLineRefresh()
         }
+        keepAlive.onRouteChange = { [weak self] in self?.updateLineRefresh() }
         widgets.onEvent = { [weak self] event in
             Diagnostics.record(event, keepAlive: self?.isKeptAlive ?? false)
         }

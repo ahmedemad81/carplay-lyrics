@@ -21,6 +21,8 @@ public struct LyricsSnapshot: Codable, Hashable, Sendable {
     /// The timing correction already included in `trackStartDate`.
     public var offsetMs: Int?
     public var upcoming: [UpcomingSong]?
+    /// The app asks for a redraw at every line (see `LineReloadGate`).
+    public var refreshesEachLine: Bool?
 
     public init(trackName: String, artist: String, provider: String, document: LyricsDocument?, isPlaying: Bool,
                 durationMs: Int, trackStartDate: Date, pausedPositionMs: Int, updatedAt: Date,

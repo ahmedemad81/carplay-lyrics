@@ -79,6 +79,14 @@ import Testing
         #expect(WidgetReloadPolicy.kindsToReload(for: song("A"), receipts: everyKind(song("A")), requests: [:], now: now).isEmpty)
     }
 
+    @Test func theShortTimelineIsReplacedAfterTheCar() {
+        var short = song("A")
+        short.refreshesEachLine = true
+        #expect(WidgetReloadPolicy.kindsToReload(for: song("A"), receipts: everyKind(short), requests: [:], now: now) == [.line])
+        #expect(WidgetReloadPolicy.kindsToReload(for: short, receipts: everyKind(short), requests: [:], now: now).isEmpty)
+        #expect(WidgetReloadPolicy.kindsToReload(for: short, receipts: everyKind(song("A")), requests: [:], now: now).isEmpty)
+    }
+
     @Test func onlyWidgetsWithTheWrongSongAreAsked() {
         var receipts = everyKind(song("A"))
         receipts[.line] = song("B")

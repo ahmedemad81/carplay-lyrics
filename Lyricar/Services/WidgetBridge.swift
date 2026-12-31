@@ -1,5 +1,5 @@
 // Changed from Lyricar: asks iOS for a reload only when a widget lacks the song that is on,
-// because iOS stops answering an app that asks often.
+// because iOS stops answering an app that asks often. In the car, Lyric Line is the exception.
 import Foundation
 import LyricsKit
 import WidgetKit
@@ -19,22 +19,47 @@ final class WidgetBridge {
     private var pendingReload: Task<Void, Never>?
     private var reloadsEveryKind = false
     private var receiptCheck: Task<Void, Never>?
+    private lazy var lines: LineRefresher = LineRefresher(
+        current: { [weak self] in
+            guard let engine = self?.engine, engine.status != .loadingLyrics else { return nil }
+            return engine.snapshot()
+        },
+        reload: { [weak self] in self?.reloadLine() }
+    )
 
     /// Long enough for a widget to load after a reload that iOS granted.
     private static let receiptDelay: TimeInterval = 15
 
     /// One line per reload request and its outcome, for the on-device diagnostics log.
-    var onEvent: ((String) -> Void)?
+    var onEvent: ((String) -> Void)? {
+        didSet { lines.onEvent = onEvent }
+    }
+
+    /// Lyric Line is redrawn at every line while CarPlay is connected and the silent audio
+    /// plays, which should keep iOS from counting the requests.
+    func setLineRefresh(isInCar: Bool, isAudioPlaying: Bool) {
+        lines.setState(isInCar: isInCar, canAsk: isAudioPlaying)
+    }
 
     init(engine: LyricsEngine) {
         self.engine = engine
         engine.observe { [weak self] change in
             switch change {
-            case .track: self?.publish(.track)
-            case .lyrics: self?.publish(.lyrics)
-            case .playState: self?.publish(.playState)
+            case .track:
+                self?.publish(.track)
+                self?.lines.report()
+                self?.lines.plan()
+            case .lyrics:
+                self?.publish(.lyrics)
+                self?.lines.plan(immediately: true)
+            case .playState:
+                self?.publish(.playState)
+                self?.lines.plan(immediately: true)
             case .upcoming: self?.publish(.upcoming)
-            case .status: self?.publishIfStopped()
+            case .status:
+                self?.publishIfStopped()
+                // Fresh lyrics are announced before the status says they are ready.
+                if self?.engine.status != .loadingLyrics { self?.lines.plan(immediately: true) }
             case .line: break
             }
         }
@@ -51,7 +76,10 @@ final class WidgetBridge {
     /// Reload requests are rationed by `WidgetReloadPolicy`.
     func publish(_ reason: WidgetReloadPolicy.Reason) {
         // Noted first: at launch there is no song yet, and the first reload then serves them all.
-        if reason.reloadsEveryKind { reloadsEveryKind = true }
+        if reason.reloadsEveryKind {
+            reloadsEveryKind = true
+            lines.retry()
+        }
         guard let snapshot = currentSnapshot() else { return }
         snapshot.save()
         // The reload waiting for this song's lyrics will carry the next songs as well.
@@ -74,7 +102,8 @@ final class WidgetBridge {
     /// without that the widgets would go on through the songs they planned. Nil while the
     /// app does not know yet, such as at launch or offline.
     private func currentSnapshot() -> LyricsSnapshot? {
-        if let snapshot = engine.snapshot() {
+        if var snapshot = engine.snapshot() {
+            snapshot.refreshesEachLine = lines.isActive ? true : nil
             lastPlayed = snapshot
             return snapshot
         }
@@ -105,6 +134,15 @@ final class WidgetBridge {
         }
         onEvent?("WIDGET reload requested kinds=\(Self.names(kinds)) lyrics=\(snapshot.document != nil) next=\(snapshot.upcoming?.count ?? 0)")
         logReceipts(for: snapshot.updatedAt, kinds: kinds)
+        if kinds.contains(.line) { lines.noteReload(at: snapshot.updatedAt) }
+    }
+
+    private func reloadLine() -> Date? {
+        guard let snapshot = currentSnapshot() else { return nil }
+        snapshot.save()
+        lastRequests[.line] = snapshot
+        WidgetCenter.shared.reloadTimelines(ofKind: WidgetKind.line.rawValue)
+        return snapshot.updatedAt
     }
 
     /// Only for the log: nothing asks again on a timer; the next change in playback may.

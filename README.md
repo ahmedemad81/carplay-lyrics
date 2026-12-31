@@ -170,6 +170,7 @@ Measured causes of drift and what fixed them:
 | Returning to the app showed stale state | Immediate poll when the app becomes active |
 | Songs with more than 60 lines froze the widget on line 60 | Timelines hold 300 lines and ask for a fresh one after the last entry |
 | A denied widget reload left the old song on the tile | Timelines hold the next five songs too; a tap on the CarPlay widget refreshes it |
+| CarPlay did not step through a widget's lines | On trial: while CarPlay is connected, the app asks for a new Lyric Line at every line, at most once a second. After six unanswered requests it stops, until a tap on the widget, opening the app or a new CarPlay connection |
 | A token Spotify revoked early was reused until its local expiry | A 401 invalidates it, the next poll refreshes |
 | A lyrics lookup that hit a dead network on wake showed "No lyrics" for the whole song | Retried after 2, 5 and 10 s while the track plays |
 | A locked phone with a Live Activity polled every second for hours and got a 98 minute rate limit, so lyrics froze | 1 s only while the phone or CarPlay shows lyrics, 3 s behind the lock screen, plus the end-of-track poll; a 429 pauses polling for `Retry-After` and is logged |
@@ -181,7 +182,7 @@ Widget buttons work even when Lyricar is not running: the command handler is reg
 
 ### Locked phone, Low Power Mode, CarPlay connection
 
-iOS suspends a backgrounded app within seconds, which would freeze the Live Activity, the widgets' next song and CarPlay. Lyricar keeps itself running by playing digital silence with `.mixWithOthers`: Spotify keeps playing and keeps the Now Playing slot, nothing is audible, and Low Power Mode does not suspend background audio.
+iOS suspends a backgrounded app within seconds, which would freeze the Live Activity, the widgets' next song and CarPlay. Lyricar keeps itself running by playing digital silence with `.mixWithOthers`: Spotify keeps playing and keeps the Now Playing slot, nothing is audible, and Low Power Mode does not suspend background audio. A location session runs beside it, because iOS ignores Live Activity updates from an app that only plays audio; on a test drive with location alone, iOS refused nearly every widget reload.
 
 - The keep-alive starts while the app is in front, so it is already playing when the screen locks. It stays on while music plays and for 30 minutes after a pause, checked once a minute, so it does not drain the battery.
 - It restarts after an audio route change (CarPlay, Bluetooth), an interruption (call, Siri, alarm) and a media services reset. A 10 s watchdog catches silent stops and retries failed starts.

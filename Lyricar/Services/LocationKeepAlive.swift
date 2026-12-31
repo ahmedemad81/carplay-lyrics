@@ -3,8 +3,8 @@ import UIKit
 
 /// Keeps the process running in the background with a location session, the way navigation
 /// apps do. iOS ignores Live Activity updates from an app that runs only because it plays
-/// audio, so the silent audio of `BackgroundKeepAlive` is just the fallback for when
-/// location is not allowed.
+/// audio. The silent audio of `BackgroundKeepAlive` runs beside it for the widgets, and alone
+/// when location is not allowed.
 ///
 /// Only the session matters: positions are dropped on arrival, never read, stored or sent.
 ///

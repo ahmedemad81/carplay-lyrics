@@ -38,9 +38,9 @@ public enum WidgetReloadPolicy {
     public static func kindsToReload(for actual: LyricsSnapshot, receipts: [WidgetKind: LyricsSnapshot],
                                      requests: [WidgetKind: LyricsSnapshot], now: Date) -> [WidgetKind] {
         WidgetKind.allCases.filter { kind in
-            if let receipt = receipts[kind], receipt.covers(actual) { return false }
+            if let receipt = receipts[kind], receipt.isEnough(for: actual, kind: kind) { return false }
             guard let request = requests[kind] else { return true }
-            return now.timeIntervalSince(request.updatedAt) >= requestPatience || !request.covers(actual)
+            return now.timeIntervalSince(request.updatedAt) >= requestPatience || !request.isEnough(for: actual, kind: kind)
         }
     }
 
