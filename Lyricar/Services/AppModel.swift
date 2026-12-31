@@ -80,16 +80,28 @@ final class AppModel {
             syncLog.notice("INTENT \(action.rawValue) dropped: not connected")
             return
         }
-        if engine.track == nil { await engine.pollOnce() }
-        let command: PlayerCommand
-        switch action {
-        case .playPause: command = engine.isPlaying ? .pause : .play
-        case .next: command = .next
-        case .previous: command = .previous
+        if engine.track == nil || action == .refresh { await engine.pollOnce() }
+        let command: PlayerCommand? = switch action {
+        case .playPause: engine.isPlaying ? .pause : .play
+        case .next: .next
+        case .previous: .previous
+        case .refresh: nil
         }
         syncLog.notice("INTENT \(action.rawValue) -> \(String(describing: command))")
-        await engine.send(command)
+        Diagnostics.record("INTENT \(action.rawValue)", keepAlive: isKeptAlive)
+        if let command { await engine.send(command) }
+        await waitForSongs()
         widgets.publish(.userAction)
+    }
+
+    /// iOS reloads the tapped widget as soon as the intent ends, so the lyrics of this song
+    /// and the next ones must be there by then. Gives up after 3 s, which an empty queue
+    /// always takes; what arrives later needs a reload.
+    private func waitForSongs() async {
+        let deadline = Date().addingTimeInterval(3)
+        while engine.status == .loadingLyrics || (engine.track != nil && engine.upcoming.isEmpty), Date() < deadline {
+            try? await Task.sleep(for: .milliseconds(100))
+        }
     }
 
     @ObservationIgnored private var phoneActive = true
@@ -101,6 +113,7 @@ final class AppModel {
             engine.refreshNow()
             // Only the foreground may start a Live Activity; recreate one the system ended.
             liveActivity.restoreIfNeeded()
+            widgets.publish(.foreground)
         }
         updateLiveness()
     }
@@ -121,7 +134,10 @@ final class AppModel {
     @ObservationIgnored private var livenessCheck: Task<Void, Never>?
 
     private func updateLiveness() {
-        engine.isForeground = phoneActive || carPlayConnected || liveActivityOn
+        // A launch in the background may never report a scene phase, which left the app
+        // "in front" for hours: fast polls and no end to the keep-alive.
+        let phoneActive = self.phoneActive && UIApplication.shared.applicationState != .background
+        engine.isForeground = phoneActive || carPlayConnected || (liveActivityOn && liveActivity.isShowing)
         engine.pollsFast = phoneActive || carPlayConnected
         if engine.isPlaying || phoneActive { lastActiveAt = Date() }
         // The keep-alive runs whenever the app is in front, so it is already playing when
@@ -129,7 +145,9 @@ final class AppModel {
         // stays on while music plays and for 30 minutes after a pause or after leaving
         // the app, so a resume from the lock screen, the car or another device is picked up.
         let recentlyActive = lastActiveAt.map { Date().timeIntervalSince($0) < 30 * 60 } ?? false
-        let wantsKeepAlive = isConnected && (liveActivityOn || carPlayConnected || (backgroundSync && recentlyActive))
+        // An ended Live Activity needs nothing: only the app in front can start a new one.
+        let hasLiveActivity = liveActivityOn && (phoneActive || liveActivity.isShowing)
+        let wantsKeepAlive = isConnected && (hasLiveActivity || carPlayConnected || (backgroundSync && recentlyActive))
         if wantsKeepAlive {
             // iOS ignores Live Activity updates from an app that only plays audio, so the
             // silent audio runs only while there is no location session.

@@ -1,4 +1,4 @@
-// Changed from Lyricar: logs whether iOS took the new song.
+// Changed from Lyricar: logs whether iOS took the new song, and tells whether one is showing.
 import ActivityKit
 import Foundation
 import LyricsKit
@@ -16,6 +16,7 @@ final class LiveActivityController {
     private var stateTask: Task<Void, Never>?
     private var updateTask: Task<Void, Never>?
     private(set) var isEnabled = false
+    var isShowing: Bool { activity != nil }
     private var loggedTrack: String?
 
     /// One line per song, for the on-device diagnostics log.

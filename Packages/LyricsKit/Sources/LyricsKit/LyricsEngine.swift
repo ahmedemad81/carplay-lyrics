@@ -292,7 +292,7 @@ public final class LyricsEngine {
             updatedAt: now,
             trackID: track.id,
             offsetMs: offsetMs,
-            upcoming: upcoming
+            upcoming: upcoming.fitting(after: document)
         )
     }
 
@@ -455,8 +455,8 @@ public final class LyricsEngine {
 
     // MARK: Upcoming songs
 
-    /// Two songs ahead: with the current one, that usually fits one widget timeline.
-    static let upcomingCount = 2
+    /// Five songs ahead: about 20 minutes a widget can go without iOS reloading it.
+    static let upcomingCount = 5
     /// Waits before each queue request. Spotify needs a moment after a song change.
     nonisolated static let queueDelays: [Duration] = [.milliseconds(500), .seconds(2), .seconds(5)]
     /// How long before the end the queue is read again, for songs added or shuffled since.

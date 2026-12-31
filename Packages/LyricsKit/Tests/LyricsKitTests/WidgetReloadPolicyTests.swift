@@ -48,15 +48,58 @@ import Testing
         #expect(due(.userAction, last: 1, pending: 2) == 0)
     }
 
-    @Test func readReceiptTellsWhetherAWidgetSawTheSnapshot() throws {
+    @Test func openingTheAppReloadsSoon() {
+        #expect(due(.foreground, last: 1) == 0.5)
+        #expect(due(.foreground, last: 1, pending: 0.25) == 0.25)
+    }
+
+    @Test func eachWidgetKindKeepsItsOwnReceipt() throws {
         let defaults = try #require(UserDefaults(suiteName: "lyricar.tests.\(UUID())"))
-        var snapshot = LyricsSnapshot.placeholder
-        snapshot.updatedAt = now
-        #expect(!LyricsSnapshot.wasRead(since: now, in: defaults))
-        snapshot.markRead(by: "lyricar.line", in: defaults)
-        #expect(LyricsSnapshot.wasRead(since: now, in: defaults))
-        #expect(!LyricsSnapshot.wasRead(since: now.addingTimeInterval(1), in: defaults))
-        #expect(LyricsSnapshot.readers(since: now, in: defaults) == ["lyricar.line"])
-        #expect(LyricsSnapshot.lastRead(in: defaults) == snapshot)
+        var older = LyricsSnapshot.placeholder
+        older.updatedAt = now
+        var newer = older
+        newer.updatedAt = now.addingTimeInterval(60)
+        older.markRead(by: .line, in: defaults)
+        newer.markRead(by: .verse, in: defaults)
+        #expect(LyricsSnapshot.receipts(in: defaults) == [.line: older, .verse: newer])
+    }
+
+    // MARK: Which widgets to ask for
+
+    private func song(_ id: String, updated: TimeInterval = 0) -> LyricsSnapshot {
+        LyricsSnapshot(trackName: id, artist: "", provider: "", document: nil, isPlaying: true, durationMs: 100_000,
+                       trackStartDate: now, pausedPositionMs: 0, updatedAt: now.addingTimeInterval(updated), trackID: id)
+    }
+
+    private func everyKind(_ snapshot: LyricsSnapshot) -> [WidgetKind: LyricsSnapshot] {
+        Dictionary(uniqueKeysWithValues: WidgetKind.allCases.map { ($0, snapshot) })
+    }
+
+    @Test func widgetsThatKnowTheSongAreLeftAlone() {
+        #expect(WidgetReloadPolicy.kindsToReload(for: song("A"), receipts: everyKind(song("A")), requests: [:], now: now).isEmpty)
+    }
+
+    @Test func onlyWidgetsWithTheWrongSongAreAsked() {
+        var receipts = everyKind(song("A"))
+        receipts[.line] = song("B")
+        receipts[.gauge] = nil
+        #expect(WidgetReloadPolicy.kindsToReload(for: song("A"), receipts: receipts, requests: [:], now: now) == [.line, .gauge])
+    }
+
+    @Test func aRequestIsNotRepeatedWhileItMayStillBeAnswered() {
+        let request = song("A")
+        let soon = now.addingTimeInterval(WidgetReloadPolicy.requestPatience - 1)
+        let later = now.addingTimeInterval(WidgetReloadPolicy.requestPatience)
+        #expect(WidgetReloadPolicy.kindsToReload(for: song("A"), receipts: [:], requests: everyKind(request), now: soon).isEmpty)
+        #expect(WidgetReloadPolicy.kindsToReload(for: song("A"), receipts: [:], requests: everyKind(request), now: later) == WidgetKind.allCases)
+    }
+
+    @Test func aRequestHoldsBackOnlyTheWidgetsItNamed() {
+        let kinds = WidgetReloadPolicy.kindsToReload(for: song("A"), receipts: [:], requests: [.line: song("A")], now: now)
+        #expect(kinds == WidgetKind.allCases.filter { $0 != .line })
+    }
+
+    @Test func anotherSongIsAskedForAtOnce() {
+        #expect(WidgetReloadPolicy.kindsToReload(for: song("B"), receipts: [:], requests: everyKind(song("A")), now: now) == WidgetKind.allCases)
     }
 }

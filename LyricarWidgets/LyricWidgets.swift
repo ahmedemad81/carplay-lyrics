@@ -35,12 +35,12 @@ struct LyricWidgetIntent: WidgetConfigurationIntent {
 // MARK: - Timeline
 
 /// Precomputes one entry per upcoming lyric line from the snapshot the app wrote.
-/// The widget therefore follows the song on its own; the app only reloads it when
-/// the timeline changes (track, lyrics, pause, seek, style). The timeline goes on into the
-/// next songs, because iOS often refuses that reload while the phone is locked.
+/// The widget therefore follows the song on its own, and goes on into the next songs,
+/// because iOS often refuses a reload while the phone is locked. The app only asks for one
+/// when playback leaves that plan (skip, pause, seek, changed queue) or the style changes.
 struct LyricProvider: AppIntentTimelineProvider {
     /// The widget's kind, for the read receipt.
-    let kind: String
+    let kind: WidgetKind
 
     func placeholder(in context: Context) -> LyricEntry {
         LyricEntry(date: .now, snapshot: .placeholder, lineIndex: 1, theme: .current)
@@ -68,7 +68,7 @@ struct LyricProvider: AppIntentTimelineProvider {
 
 struct LineWidget: Widget {
     var body: some WidgetConfiguration {
-        AppIntentConfiguration(kind: "lyricar.line", intent: LyricWidgetIntent.self, provider: LyricProvider(kind: "lyricar.line")) { entry in
+        AppIntentConfiguration(kind: WidgetKind.line.rawValue, intent: LyricWidgetIntent.self, provider: LyricProvider(kind: .line)) { entry in
             LineWidgetView(entry: entry)
                 .containerBackground(entry.theme.background, for: .widget)
         }
@@ -82,7 +82,7 @@ struct LineWidget: Widget {
 
 struct VerseWidget: Widget {
     var body: some WidgetConfiguration {
-        AppIntentConfiguration(kind: "lyricar.verse", intent: LyricWidgetIntent.self, provider: LyricProvider(kind: "lyricar.verse")) { entry in
+        AppIntentConfiguration(kind: WidgetKind.verse.rawValue, intent: LyricWidgetIntent.self, provider: LyricProvider(kind: .verse)) { entry in
             VerseWidgetView(entry: entry)
                 .containerBackground(entry.theme.background, for: .widget)
         }
@@ -96,7 +96,7 @@ struct VerseWidget: Widget {
 
 struct UpNextWidget: Widget {
     var body: some WidgetConfiguration {
-        AppIntentConfiguration(kind: "lyricar.upnext", intent: LyricWidgetIntent.self, provider: LyricProvider(kind: "lyricar.upnext")) { entry in
+        AppIntentConfiguration(kind: WidgetKind.upNext.rawValue, intent: LyricWidgetIntent.self, provider: LyricProvider(kind: .upNext)) { entry in
             UpNextWidgetView(entry: entry)
                 .containerBackground(entry.theme.background, for: .widget)
         }
@@ -110,7 +110,7 @@ struct UpNextWidget: Widget {
 
 struct KaraokeWidget: Widget {
     var body: some WidgetConfiguration {
-        AppIntentConfiguration(kind: "lyricar.karaoke", intent: LyricWidgetIntent.self, provider: LyricProvider(kind: "lyricar.karaoke")) { entry in
+        AppIntentConfiguration(kind: WidgetKind.karaoke.rawValue, intent: LyricWidgetIntent.self, provider: LyricProvider(kind: .karaoke)) { entry in
             KaraokeWidgetView(entry: entry)
                 .containerBackground(entry.theme.background, for: .widget)
         }
@@ -124,7 +124,7 @@ struct KaraokeWidget: Widget {
 
 struct RemoteWidget: Widget {
     var body: some WidgetConfiguration {
-        AppIntentConfiguration(kind: "lyricar.remote", intent: LyricWidgetIntent.self, provider: LyricProvider(kind: "lyricar.remote")) { entry in
+        AppIntentConfiguration(kind: WidgetKind.remote.rawValue, intent: LyricWidgetIntent.self, provider: LyricProvider(kind: .remote)) { entry in
             RemoteWidgetView(entry: entry)
                 .containerBackground(entry.theme.background, for: .widget)
         }
@@ -138,7 +138,7 @@ struct RemoteWidget: Widget {
 
 struct GaugeWidget: Widget {
     var body: some WidgetConfiguration {
-        AppIntentConfiguration(kind: "lyricar.gauge", intent: LyricWidgetIntent.self, provider: LyricProvider(kind: "lyricar.gauge")) { entry in
+        AppIntentConfiguration(kind: WidgetKind.gauge.rawValue, intent: LyricWidgetIntent.self, provider: LyricProvider(kind: .gauge)) { entry in
             GaugeWidgetView(entry: entry)
                 .containerBackground(entry.theme.background, for: .widget)
         }

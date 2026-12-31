@@ -1,3 +1,4 @@
+// Changed from Lyricar: records the battery level.
 import Foundation
 import UIKit
 
@@ -35,8 +36,17 @@ enum Diagnostics {
             "app=\(state)",
             "protectedData=\(UIApplication.shared.isProtectedDataAvailable ? "unlocked" : "locked")",
             "keepAlive=\(keepAlive)",
+            "battery=\(battery)",
         ].joined(separator: " ") + "\n"
         append(Data(line.utf8))
+    }
+
+    /// Percent, with a plus while the phone is on power; iOS may round it.
+    private static var battery: String {
+        let device = UIDevice.current
+        if !device.isBatteryMonitoringEnabled { device.isBatteryMonitoringEnabled = true }
+        guard device.batteryLevel >= 0 else { return "unknown" }
+        return "\(Int((device.batteryLevel * 100).rounded()))" + (device.batteryState == .unplugged ? "" : "+")
     }
 
     private static func append(_ data: Data) {

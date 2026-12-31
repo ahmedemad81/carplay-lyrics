@@ -23,6 +23,20 @@ public struct UpcomingSong: Codable, Hashable, Sendable {
     }
 }
 
+extension [UpcomingSong] {
+    /// The first of these songs that fit one widget timeline together with the current song.
+    /// A song cut off halfway would leave the widget on that line if iOS refuses a reload.
+    public func fitting(after current: LyricsDocument?, limit: Int = LyricsSnapshot.timelineLimit) -> [UpcomingSong] {
+        // Every song opens with an entry before its first line; one more ends the timeline.
+        func entries(_ document: LyricsDocument?) -> Int { 1 + (document?.syncType == .lineSynced ? document?.lines.count ?? 0 : 0) }
+        var total = entries(current) + 1
+        return Array(prefix { song in
+            total += entries(song.document)
+            return total <= limit
+        })
+    }
+}
+
 // MARK: - Schedule
 
 public struct ScheduledLine: Sendable {
@@ -63,8 +77,8 @@ extension LyricsSnapshot {
 
     /// Every line from `now` on, across the current and the upcoming songs, up to `limit`,
     /// each shown `lead` seconds before it is sung.
-    /// The refresh is due when the current song ends, although the lines go on: a refused
-    /// refresh then costs nothing as long as the queue was right.
+    /// The refresh is due when the last known song starts. iOS counts every refresh against a
+    /// daily limit, so one per song would use it up; this leaves a whole song to get it.
     public func schedule(from now: Date, lead: TimeInterval = 0, limit: Int = timelineLimit) -> WidgetSchedule {
         let songs = songsInOrder()
         guard let first = songs.firstIndex(where: { $0.isPlaying && $0.audioEndDate > now }) else {
@@ -74,20 +88,22 @@ extension LyricsSnapshot {
         }
 
         var lines: [ScheduledLine] = []
+        var lastSong = first
         for (index, song) in songs.enumerated().dropFirst(first) where lines.count < limit {
+            lastSong = index
             let start = index == first ? now.addingTimeInterval(lead) : songs[index - 1].audioEndDate
             lines += song.timeline(from: start, limit: limit - lines.count)
                 .filter { $0.date < song.audioEndDate }
                 .map { ScheduledLine(date: $0.date.addingTimeInterval(-lead), lineIndex: $0.lineIndex, song: song) }
         }
 
-        let songEnd = songs[first].audioEndDate.addingTimeInterval(2)
+        let runsOut = songs[max(first, lastSong - 1)].audioEndDate.addingTimeInterval(2)
         if lines.count >= limit, let last = lines.last {
-            return WidgetSchedule(lines: lines, refreshDate: min(last.date, songEnd))
+            return WidgetSchedule(lines: lines, refreshDate: lastSong == first ? min(last.date, runsOut) : runsOut)
         }
         let finalSong = songs[songs.count - 1]
         lines.append(ScheduledLine(date: finalSong.audioEndDate, lineIndex: nil, song: finalSong))
-        return WidgetSchedule(lines: lines, refreshDate: songEnd)
+        return WidgetSchedule(lines: lines, refreshDate: runsOut)
     }
 
     /// How far a scheduled start may be off before the widget needs a correction.
@@ -95,11 +111,33 @@ extension LyricsSnapshot {
 
     /// True when a widget that read this snapshot already shows `actual` at the right time.
     public func predicts(_ actual: LyricsSnapshot) -> Bool {
-        guard actual.isPlaying, let id = actual.trackID else { return false }
-        return songsInOrder().contains {
+        plannedIndex(of: actual) != nil
+    }
+
+    /// The place of `actual` among the planned songs, if it is planned for the right time.
+    private func plannedIndex(of actual: LyricsSnapshot) -> Int? {
+        guard actual.isPlaying, let id = actual.trackID else { return nil }
+        return songsInOrder().firstIndex {
             $0.isPlaying && $0.trackID == id && $0.document == actual.document
+                // Compared on its own: a timing nudge is smaller than the tolerance.
+                && ($0.offsetMs ?? 0) == (actual.offsetMs ?? 0)
                 && abs($0.trackStartDate.timeIntervalSince(actual.trackStartDate)) <= Self.scheduleTolerance
         }
+    }
+
+    /// True when a widget that read this snapshot needs nothing now: it shows `actual`, and
+    /// the song after it, where one is known, is the right one too.
+    public func covers(_ actual: LyricsSnapshot) -> Bool {
+        guard actual.isPlaying else {
+            return !isPlaying && trackID == actual.trackID && document == actual.document
+                && (offsetMs ?? 0) == (actual.offsetMs ?? 0)
+                && abs(pausedPositionMs - actual.pausedPositionMs) <= Int(Self.scheduleTolerance * 1000)
+        }
+        guard let index = plannedIndex(of: actual) else { return false }
+        guard let next = actual.upcoming?.first else { return true }
+        // `songsInOrder` is this song followed by `upcoming`, so `index` is the one after it.
+        guard let planned = upcoming?.dropFirst(index).first else { return false }
+        return planned.trackID == next.trackID && planned.document == next.document
     }
 }
 

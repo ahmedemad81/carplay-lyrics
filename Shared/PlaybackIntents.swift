@@ -1,15 +1,19 @@
+// Changed from Lyricar: adds the refresh a tap on a CarPlay widget runs.
 import AppIntents
 import Foundation
 import os
 
 enum PlaybackAction: String, AppEnum {
     case playPause, next, previous
+    /// Sends Spotify nothing: iOS always reloads a widget after a tap on its button.
+    case refresh
 
     static let typeDisplayRepresentation: TypeDisplayRepresentation = "Playback action"
     static let caseDisplayRepresentations: [PlaybackAction: DisplayRepresentation] = [
         .playPause: "Play or pause",
         .next: "Next song",
         .previous: "Previous song",
+        .refresh: "Refresh lyrics",
     ]
 }
 

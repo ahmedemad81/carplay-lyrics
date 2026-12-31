@@ -1,5 +1,5 @@
 // Changed from Lyricar: says when the widget cannot reach the app's shared storage, and
-// lays Arabic lyrics out from the right.
+// lays Arabic lyrics out from the right. A tap on a CarPlay widget refreshes it.
 import LyricsKit
 import SwiftUI
 import WidgetKit
@@ -98,6 +98,7 @@ struct LineWidgetView: View {
         default:
             if onDashboard {
                 DashboardLyric(theme: theme, label: "NOW", primary: entry.lineText, secondary: entry.nextText)
+                    .refreshesOnTap()
             } else {
                 smallBody(theme)
             }
@@ -178,6 +179,7 @@ struct GaugeWidgetView: View {
     let entry: LyricEntry
     var familyOverride: WidgetFamily?
     @Environment(\.widgetFamily) private var environmentFamily
+    @Environment(\.showsWidgetContainerBackground) private var showsBackground
     private var family: WidgetFamily { familyOverride ?? environmentFamily }
 
     var body: some View {
@@ -205,6 +207,7 @@ struct GaugeWidgetView: View {
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .refreshesOnTap(family == .systemSmall && !showsBackground)
     }
 }
 
@@ -242,6 +245,21 @@ struct TrackLabel: View {
 
 // MARK: - CarPlay dashboard
 
+extension View {
+    /// Makes the whole CarPlay widget a refresh button, the way out when iOS refuses to
+    /// reload it. StandBy uses the same layout; on the Home Screen a tap keeps opening the app.
+    @ViewBuilder
+    func refreshesOnTap(_ isOn: Bool = true) -> some View {
+        if isOn {
+            Button(intent: LyricPlaybackIntent(.refresh)) { contentShape(Rectangle()) }
+                .buttonStyle(.plain)
+                .accessibilityHint("Refreshes the lyrics")
+        } else {
+            self
+        }
+    }
+}
+
 /// The CarPlay dashboard layout: a label, one line as large as fits, a thin accent
 /// rule, the following line. System primary/secondary ink, because CarPlay draws its
 /// own background behind widgets.
@@ -263,6 +281,10 @@ struct DashboardLyric: View {
                     .font(theme.label(10))
                     .tracking(1.2)
                     .foregroundStyle(theme.accent)
+                Spacer(minLength: 0)
+                Image(systemName: "arrow.clockwise")
+                    .font(.system(size: 11, weight: .bold))
+                    .foregroundStyle(.secondary)
             }
             Text(primary)
                 .font(theme.lyric(22))
@@ -311,6 +333,7 @@ struct UpNextWidgetView: View {
         default:
             if onDashboard {
                 DashboardLyric(theme: theme, label: "NEXT", primary: next, secondary: after)
+                    .refreshesOnTap()
             } else {
                 VStack(alignment: .leading, spacing: 6) {
                     Text(theme.uppercaseLabels ? "NEXT" : "Next")
@@ -417,5 +440,6 @@ struct KaraokeWidgetView: View {
             Spacer(minLength: 0)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .refreshesOnTap(onDashboard)
     }
 }

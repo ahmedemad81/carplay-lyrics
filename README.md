@@ -168,14 +168,14 @@ Measured causes of drift and what fixed them:
 | The old song's last line lingered after a track ended | Extra poll at the predicted end of the track |
 | A poll already in flight undid a tap on pause or seek | After a command, polls that predate or contradict it are ignored for 1.5 s; the clock moves on the tap |
 | Returning to the app showed stale state | Immediate poll when the app becomes active |
-| Songs with more than 60 lines froze the widget on line 60 | Timelines hold 200 lines and ask for a fresh one after the last entry |
-| A denied widget reload left the old song on the tile | Each timeline asks again 2 s after its track ends and reads the snapshot the app saved anyway |
+| Songs with more than 60 lines froze the widget on line 60 | Timelines hold 300 lines and ask for a fresh one after the last entry |
+| A denied widget reload left the old song on the tile | Timelines hold the next five songs too; a tap on the CarPlay widget refreshes it |
 | A token Spotify revoked early was reused until its local expiry | A 401 invalidates it, the next poll refreshes |
 | A lyrics lookup that hit a dead network on wake showed "No lyrics" for the whole song | Retried after 2, 5 and 10 s while the track plays |
 | A locked phone with a Live Activity polled every second for hours and got a 98 minute rate limit, so lyrics froze | 1 s only while the phone or CarPlay shows lyrics, 3 s behind the lock screen, plus the end-of-track poll; a 429 pauses polling for `Retry-After` and is logged |
 | A lyrics file timed for a different release | Per-track nudge on phone and CarPlay, remembered per track |
 
-Home Screen widgets have one limit no code removes: WidgetKit grants roughly 40 to 70 background reloads per day. Widgets schedule every line themselves and only need a reload on a track change, pause or seek, so a normal day fits, but a long session with many skips can use up the budget. The Live Activity and CarPlay are not affected by it.
+Home Screen widgets have one limit no code removes: WidgetKit grants roughly 40 to 70 background reloads per day. Widgets schedule every line of this song and the next five themselves and only need a reload on a skip, pause, seek or changed queue, but a long session with many skips can still use up the budget. A tap on the widget on CarPlay refreshes it regardless. The Live Activity and CarPlay are not affected by it.
 
 Widget buttons work even when Lyricar is not running: the command handler is registered in the app initializer, and the buttons are `AudioPlaybackIntent`s, so iOS always runs them in the app. In the Simulator, with the app terminated, a tap on Next reaches Spotify 0.3 to 0.8 s later (`WidgetControlTests`).
 

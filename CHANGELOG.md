@@ -27,8 +27,10 @@ and this project adheres to
 
 ### Added
 
-- Widgets, also on CarPlay, get the lyrics of the next two songs in advance, so
+- Widgets, also on CarPlay, get the lyrics of the next five songs in advance, so
   they can move on to the next song even when iOS refuses to refresh them.
+- Tap a Lyric Line, Up Next, Karaoke or Gauge widget on CarPlay to refresh it, for
+  example when it still shows the old song after a skip.
 - Widgets show each line 0.75 s sooner, because iOS draws them late. The app and
   the Live Activity keep their timing.
 - Six new styles: Aurora (the playing cover blurred behind the lyrics), Stage (a
@@ -45,8 +47,16 @@ and this project adheres to
 
 - The status bar was white on the light styles (Daylight, Panoramic, Paper);
   it now follows the style.
+- Widgets kept playing through the songs they knew after Spotify stopped.
+- Lyricar could stay awake in the background for hours with nothing playing, which
+  used battery. It now stops after 30 minutes, unless a paused song still shows in
+  the Live Activity.
 
 ### Changed
+
+- Lyricar asks iOS to refresh widgets only when one shows the wrong song, and no
+  longer repeats a refused request every few seconds. iOS limits these requests
+  per day, so asking often may use them up.
 
 - When only the Lock Screen Live Activity shows lyrics, or the app is in the
   background, Lyricar now asks Spotify for the playback position every 3 s.
@@ -58,6 +68,7 @@ and this project adheres to
 
 ### Added
 
+- The diagnostics log records the battery level.
 - The diagnostics log records empty and failed polls, rate limits with their
   Retry-After included, so `scripts/pull-diagnostics.sh` can tell a stalled
   poll loop from nothing playing.

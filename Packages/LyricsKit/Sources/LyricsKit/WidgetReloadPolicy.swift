@@ -1,7 +1,7 @@
 import Foundation
 
-/// When to ask WidgetKit for a reload. iOS grants a limited number of background reloads
-/// a day, so a song change should cost one, not one for the title and one for the lyrics.
+/// When to ask WidgetKit for a reload, and for which widgets. iOS grants a limited number of
+/// background reloads a day, so a song the widgets already know should cost none.
 public enum WidgetReloadPolicy {
     public enum Reason: Sendable {
         /// A new song whose lyrics are still loading.
@@ -14,6 +14,12 @@ public enum WidgetReloadPolicy {
         case playState
         /// A widget button or a style change: the user is waiting.
         case userAction
+        /// The app came to the front, where reloads are free.
+        case foreground
+
+        /// Reloads that iOS does not count go to every widget, also those that look right:
+        /// a receipt from the phone says nothing about the same widget on CarPlay.
+        public var reloadsEveryKind: Bool { self == .userAction || self == .foreground }
     }
 
     /// How long a new song waits for its lyrics before the widget shows the title alone.
@@ -24,16 +30,26 @@ public enum WidgetReloadPolicy {
     static let settleTime: TimeInterval = 0.5
     static let playStateInterval: TimeInterval = 30
 
-    /// Waits before asking again when no widget has read the new song. iOS drops reloads
-    /// silently, so the only sign is the missing read.
-    public static let retryDelays: [TimeInterval] = [8, 20, 45]
+    /// How long an unanswered request keeps the same request from being made again.
+    static let requestPatience: TimeInterval = 120
+
+    /// The widgets that lack `actual`, judged by what each kind read last. Leaves out a kind
+    /// whose last request covers it and may still be answered.
+    public static func kindsToReload(for actual: LyricsSnapshot, receipts: [WidgetKind: LyricsSnapshot],
+                                     requests: [WidgetKind: LyricsSnapshot], now: Date) -> [WidgetKind] {
+        WidgetKind.allCases.filter { kind in
+            if let receipt = receipts[kind], receipt.covers(actual) { return false }
+            guard let request = requests[kind] else { return true }
+            return now.timeIntervalSince(request.updatedAt) >= requestPatience || !request.covers(actual)
+        }
+    }
 
     /// Seconds to wait before the reload.
     public static func delay(for reason: Reason, sinceLastReload elapsed: TimeInterval?) -> TimeInterval {
         switch reason {
         case .userAction: return 0
         case .lyrics: return queueGrace
-        case .upcoming: return settleTime
+        case .upcoming, .foreground: return settleTime
         case .track: return lyricsGrace
         case .playState: return max(settleTime, playStateInterval - (elapsed ?? playStateInterval))
         }

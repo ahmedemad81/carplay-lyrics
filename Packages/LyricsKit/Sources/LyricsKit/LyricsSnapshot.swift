@@ -1,5 +1,5 @@
-// Changed from Lyricar: finds the App Group after sideloading renames it, and records
-// which snapshot a widget last read. Carries the next songs (see UpcomingSongs.swift).
+// Changed from Lyricar: finds the App Group after sideloading renames it. Carries the next
+// songs (see UpcomingSongs.swift).
 import Foundation
 
 /// Everything a widget needs to render lyrics without the app running.
@@ -71,12 +71,22 @@ public struct LyricsSnapshot: Codable, Hashable, Sendable {
         return min(durationMs, max(0, Int(date.timeIntervalSince(trackStartDate) * 1000)))
     }
 
+    /// The same song, stopped where it was at `date`, for when playback ends.
+    public func stopped(at date: Date) -> LyricsSnapshot {
+        var stopped = self
+        stopped.pausedPositionMs = positionMs(at: date)
+        stopped.isPlaying = false
+        stopped.updatedAt = date
+        stopped.upcoming = nil
+        return stopped
+    }
+
     /// Timeline entries for a widget: one at `now`, then one at each upcoming line start
     /// until the track ends or `limit` is reached. WidgetKit renders them on schedule,
     /// so the widget follows the song with zero app wake-ups. The limit is above the line
     /// count of nearly every LRC file; the widget asks for a fresh timeline after the last
     /// entry anyway, so a longer song continues instead of freezing.
-    public static let timelineLimit = 200
+    public static let timelineLimit = 300
 
     public func timeline(from now: Date, limit: Int = timelineLimit) -> [(date: Date, lineIndex: Int?)] {
         let first = (now, document?.lineIndex(at: positionMs(at: now)))
@@ -98,33 +108,6 @@ public struct LyricsSnapshot: Codable, Hashable, Sendable {
     public static func load(from defaults: UserDefaults? = UserDefaults(suiteName: appGroup)) -> LyricsSnapshot? {
         guard let data = defaults?.data(forKey: key) else { return nil }
         return try? JSONDecoder().decode(LyricsSnapshot.self, from: data)
-    }
-
-    static let readKey = "lyrics.snapshot.read"
-    static let readersKey = "lyrics.snapshot.readers"
-
-    /// Called by the widget extension: tells the app that this snapshot reached a widget.
-    public func markRead(by kind: String, in defaults: UserDefaults? = UserDefaults(suiteName: appGroup)) {
-        guard let defaults, let data = try? JSONEncoder().encode(self) else { return }
-        defaults.set(data, forKey: Self.readKey)
-        let readers = defaults.dictionary(forKey: Self.readersKey) as? [String: Double] ?? [:]
-        defaults.set(readers.merging([kind: updatedAt.timeIntervalSinceReferenceDate]) { $1 }, forKey: Self.readersKey)
-    }
-
-    /// The snapshot a widget read last, which is what widgets are showing.
-    public static func lastRead(in defaults: UserDefaults? = UserDefaults(suiteName: appGroup)) -> LyricsSnapshot? {
-        defaults?.data(forKey: readKey).flatMap { try? JSONDecoder().decode(LyricsSnapshot.self, from: $0) }
-    }
-
-    /// The widget kinds that have read the snapshot written at `date`, or a later one.
-    public static func readers(since date: Date, in defaults: UserDefaults? = UserDefaults(suiteName: appGroup)) -> [String] {
-        let readers = defaults?.dictionary(forKey: readersKey) as? [String: Double] ?? [:]
-        return readers.filter { $0.value >= date.timeIntervalSinceReferenceDate }.keys.sorted()
-    }
-
-    /// True when a widget has read the snapshot written at `date`, or a later one.
-    public static func wasRead(since date: Date, in defaults: UserDefaults? = UserDefaults(suiteName: appGroup)) -> Bool {
-        !readers(since: date, in: defaults).isEmpty
     }
 
     public static let placeholder = LyricsSnapshot(
