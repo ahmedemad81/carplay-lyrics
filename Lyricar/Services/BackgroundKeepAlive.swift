@@ -33,8 +33,9 @@ final class BackgroundKeepAlive {
     /// The sound goes somewhere else, such as to the car.
     var onRouteChange: (() -> Void)?
 
-    /// True while the sound plays through CarPlay. Needs no CarPlay entitlement.
-    var isInCar: Bool { AVAudioSession.sharedInstance().currentRoute.outputs.contains { $0.portType == .carAudio } }
+    /// Where the sound goes, as types such as "CarAudio" or "Speaker". Needs no CarPlay
+    /// entitlement. iOS may report nothing, or not CarPlay, to an app in the background.
+    var outputs: [String] { AVAudioSession.sharedInstance().currentRoute.outputs.map(\.portType.rawValue) }
 
     init() {
         let center = NotificationCenter.default

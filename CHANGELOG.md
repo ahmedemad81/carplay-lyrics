@@ -36,6 +36,8 @@ and this project adheres to
 - On trial: while CarPlay is connected, Lyric Line is redrawn at every line, because
   CarPlay does not step through a widget's lines by itself. It ends by itself when iOS
   stops answering, until you tap the widget, open Lyricar or reconnect CarPlay.
+  iOS does not always report CarPlay, so "Widget line by line" in the menu turns it on
+  by hand for 3 hours.
 - Six new styles: Aurora (the playing cover blurred behind the lyrics), Stage (a
   karaoke bar with the sung part filling in neon), Amber, Paper, Sunset and
   Glacier. There are now fourteen, on the phone, widgets, the Live Activity and

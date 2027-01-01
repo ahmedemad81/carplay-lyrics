@@ -147,7 +147,7 @@ final class AppModel {
         let recentlyActive = lastActiveAt.map { Date().timeIntervalSince($0) < 30 * 60 } ?? false
         // An ended Live Activity needs nothing: only the app in front can start a new one.
         let hasLiveActivity = liveActivityOn && (phoneActive || liveActivity.isShowing)
-        let wantsKeepAlive = isConnected && (hasLiveActivity || carPlayConnected || (backgroundSync && recentlyActive))
+        let wantsKeepAlive = isConnected && (hasLiveActivity || carPlayConnected || ((backgroundSync || lineTrialStartedAt != nil) && recentlyActive))
         if wantsKeepAlive {
             // Both run while music plays: iOS ignores Live Activity updates from an app that
             // only plays audio, and refused nearly every widget reload with location alone.
@@ -175,8 +175,33 @@ final class AppModel {
         }
     }
 
+    /// When the user turned on line by line by hand. Nil while it is off.
+    private(set) var lineTrialStartedAt = UserDefaults.standard.object(forKey: "lineTrialStartedAt") as? Date {
+        didSet { UserDefaults.standard.set(lineTrialStartedAt, forKey: "lineTrialStartedAt") }
+    }
+    @ObservationIgnored private var loggedOutputs: [String]?
+
+    func setLineTrial(_ on: Bool) {
+        lineTrialStartedAt = on ? Date() : nil
+        Diagnostics.record("LINES switch \(on ? "on" : "off")", keepAlive: isKeptAlive)
+        updateLiveness()
+    }
+
     private func updateLineRefresh() {
-        widgets.setLineRefresh(isInCar: keepAlive.isInCar, isAudioPlaying: keepAlive.isRunning)
+        let now = Date()
+        if lineTrialStartedAt != nil, !LineTrial.isSwitchedOn(since: lineTrialStartedAt, now: now) {
+            lineTrialStartedAt = nil
+            Diagnostics.record("LINES switch expired", keepAlive: isKeptAlive)
+        }
+        let outputs = keepAlive.outputs
+        if outputs != loggedOutputs {
+            loggedOutputs = outputs
+            Diagnostics.record("ROUTE \(outputs.isEmpty ? "none" : outputs.joined(separator: ","))", keepAlive: isKeptAlive)
+        }
+        widgets.setLineRefresh(
+            isInCar: LineTrial.isInCar(outputs: outputs, switchedOnAt: lineTrialStartedAt, now: now),
+            isAudioPlaying: keepAlive.isRunning
+        )
     }
 
     @ObservationIgnored private var lifecycleObservers: [NSObjectProtocol] = []

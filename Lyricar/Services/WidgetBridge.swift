@@ -35,8 +35,8 @@ final class WidgetBridge {
         didSet { lines.onEvent = onEvent }
     }
 
-    /// Lyric Line is redrawn at every line while CarPlay is connected and the silent audio
-    /// plays, which should keep iOS from counting the requests.
+    /// Lyric Line is redrawn at every line while CarPlay is connected, or switched on by hand,
+    /// and the silent audio plays.
     func setLineRefresh(isInCar: Bool, isAudioPlaying: Bool) {
         lines.setState(isInCar: isInCar, canAsk: isAudioPlaying)
     }

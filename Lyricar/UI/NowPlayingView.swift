@@ -79,6 +79,7 @@ struct NowPlayingView: View {
                     }
                 }
                 Toggle("Stay in sync in background", isOn: Binding(get: { model.backgroundSync }, set: { model.backgroundSync = $0 }))
+                Toggle("Widget line by line (3 hours)", isOn: Binding(get: { model.lineTrialStartedAt != nil }, set: { model.setLineTrial($0) }))
                 if model.needsLocation, let settings = URL(string: UIApplication.openSettingsURLString) {
                     Link(destination: settings) { Label("Allow location for lock screen lyrics", systemImage: "location") }
                 }
